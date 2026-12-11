@@ -12,11 +12,14 @@ files:
 extraResources:
   - from: templates
     to: templates
+  - from: resources/icons
+    to: icons
   - from: SETUP.md
     to: SETUP.md
 asarUnpack:
   - resources/**
 win:
+  icon: build/icon.ico
   target:
     - target: portable
       arch:

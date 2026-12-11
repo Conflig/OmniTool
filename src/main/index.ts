@@ -16,7 +16,7 @@ import { discoverEnvironment } from './resolveEnvironment';
 import { DesktopDockManager } from './desktopDockManager';
 import { AgentLauncher } from './agentLauncher';
 import { TelemetryEngine } from './telemetry/telemetryEngine';
-import { NotificationManager } from './notificationManager';
+import { NotificationManager, resolveMainIconPath } from './notificationManager';
 
 let mainWindow: BrowserWindow | null = null;
 let currentConfig: HubConfig;
@@ -44,8 +44,9 @@ async function createWindow(): Promise<void> {
     height: 920,
     minWidth: 1080,
     minHeight: 680,
-    backgroundColor: '#0b111a',
+    backgroundColor: '#0b0b0c',
     title: 'OmniTool',
+    icon: resolveMainIconPath(),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),

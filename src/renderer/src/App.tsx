@@ -14,8 +14,133 @@ import ProjectMindView from './components/ProjectMindView';
 type ActiveTab = 'board' | 'thinking' | 'quotas' | 'agents';
 type LayoutMode = 'workspace' | 'split' | 'chat';
 
-function enhanceWorkspaceBoardHtml(rawHtml: string): string {
+function buildBoardThemeCss(theme: ThemeId): string {
+  if (theme === 'antigravity') {
+    return `
+      :root {
+        --bg: #0b0b0c !important; --surface: #121215 !important; --surface-2: #18181c !important;
+        --card: #121215 !important; --card-2: #16161a !important; --border: #232329 !important;
+        --cyan: #e4e4e7 !important; --accent: #e4e4e7 !important; --text: #ececef !important;
+        --muted: #8e8e96 !important; --amber: #e89b54 !important; --emerald: #34c78a !important;
+      }
+      body { background: #0b0b0c !important; color: #ececef !important; font-family: 'Segoe UI', Inter, system-ui, sans-serif !important; }
+      header { border-bottom: 1px solid #1f1f24 !important; }
+      .badge { background: #18181c !important; border: 1px solid #2a2a31 !important; color: #a1a1aa !important; border-radius: 6px !important; }
+      .card, section.card { background: #121215 !important; border: 1px solid #222227 !important; border-radius: 10px !important; box-shadow: none !important; }
+      .card h2 { color: #ececef !important; text-transform: none !important; letter-spacing: 0 !important; font-weight: 600 !important; }
+      .module, .link-item { background: #17171b !important; border: 1px solid #26262d !important; border-radius: 8px !important; }
+      .thumb, figure.thumb { background: #141418 !important; border-color: #27272e !important; color: #8e8e96 !important; }
+      code { background: #1a1a1f !important; color: #d4d4d8 !important; }
+      a { color: #d4d4d8 !important; }
+      ::-webkit-scrollbar { width: 6px; height: 6px; }
+      ::-webkit-scrollbar-track { background: transparent; }
+      ::-webkit-scrollbar-thumb { background: #27272e; border-radius: 999px; }
+    `;
+  }
+  if (theme === 'vista') {
+    return `
+      :root {
+        --bg: #eef7fc !important; --surface: #ffffff !important; --surface-2: #f2f8fc !important;
+        --card: #ffffff !important; --card-2: #f5fafd !important; --border: #98b9ce !important;
+        --cyan: #0b5d94 !important; --accent: #0b5d94 !important; --text: #142634 !important;
+        --muted: #456275 !important; --amber: #d97514 !important; --emerald: #1c9665 !important;
+      }
+      body {
+        background:
+          radial-gradient(ellipse 90% 55% at 80% 90%, rgba(178, 245, 96, 0.35) 0%, transparent 68%),
+          linear-gradient(155deg, #d7f0f7 0%, #eef9fc 48%, #e2f6ea 100%) !important;
+        color: #142634 !important;
+      }
+      header {
+        background: linear-gradient(90deg, #0b3c69 0%, #16658a 60%, #2a92a8 100%) !important;
+        color: #ffffff !important;
+        padding: 14px 18px !important;
+        margin: -20px -20px 18px -20px !important;
+        border-bottom: 3px solid #e88b1a !important;
+      }
+      header h1 { color: #ffffff !important; text-shadow: 0 1px 2px rgba(0,0,0,0.4) !important; }
+      header p, header .subtitle { color: #d9f1fa !important; }
+      .badge {
+        background: linear-gradient(180deg, rgba(255,255,255,0.3) 0%, rgba(255,255,255,0.12) 50%, rgba(0,0,0,0.12) 100%) !important;
+        border: 1px solid rgba(255,255,255,0.65) !important;
+        color: #ffffff !important;
+        border-radius: 4px !important;
+      }
+      .card, section.card {
+        background: #ffffff !important;
+        border: 1px solid #8eb3c9 !important;
+        border-radius: 6px !important;
+        box-shadow: 0 4px 14px rgba(10, 48, 68, 0.14), inset 0 1px 0 #ffffff !important;
+      }
+      .card h2 {
+        color: #0b4a78 !important;
+        border-bottom: 1px solid #d5e6f0 !important;
+        padding-bottom: 6px !important;
+        text-transform: none !important;
+      }
+      .module, .link-item {
+        background: linear-gradient(180deg, #fafdff 0%, #eaf4fa 100%) !important;
+        border: 1px solid #b4cfe0 !important;
+        border-radius: 4px !important;
+        color: #142634 !important;
+      }
+      .module strong, .link-item strong { color: #0b3c69 !important; }
+      .module:hover, .link-item:hover {
+        background: linear-gradient(180deg, #f0f9ff 0%, #d4ecff 50%, #c1e3fc 51%, #ddf1ff 100%) !important;
+        border-color: #62a7dc !important;
+      }
+      .thumb, figure.thumb { background: #f4f9fc !important; border-color: #9ab9cc !important; color: #395568 !important; }
+      code { background: #e6f2fa !important; color: #0b4a78 !important; }
+      a { color: #0b66b2 !important; }
+    `;
+  }
+  if (theme === 'y2k-ice') {
+    return `
+      :root {
+        --bg: #e5edf7 !important; --surface: #ffffff !important; --surface-2: #edf3fb !important;
+        --card: #ffffff !important; --card-2: #f4f8fd !important; --border: #9cb2cc !important;
+        --cyan: #0077cc !important; --accent: #0077cc !important; --text: #102033 !important;
+        --muted: #425a75 !important; --amber: #d97514 !important; --emerald: #0f9d78 !important;
+      }
+      body { background: linear-gradient(180deg, #eef4fb 0%, #dce6f2 100%) !important; color: #102033 !important; }
+      .card, section.card { background: linear-gradient(180deg, #ffffff 0%, #edf3fb 100%) !important; border-color: #9cb2cc !important; box-shadow: inset 0 1px 0 #fff, 0 4px 12px rgba(25,52,84,0.12) !important; }
+      .card h2 { color: #0066b3 !important; }
+      .module, .link-item { background: #e8f0f9 !important; border-color: #aec2d9 !important; }
+      .module strong, .link-item strong { color: #0f2136 !important; }
+      .thumb, figure.thumb { background: #e3ecf6 !important; border-color: #9cb2cc !important; color: #374e68 !important; }
+      code { background: #dce7f4 !important; color: #005fa3 !important; }
+    `;
+  }
+  if (theme === 'dark-slate') {
+    return `
+      :root {
+        --bg: #0d1017 !important; --surface: #151a24 !important; --surface-2: #10141d !important;
+        --card: #151a24 !important; --card-2: #181e2a !important; --border: #263042 !important;
+        --cyan: #4ea8ff !important; --accent: #4ea8ff !important; --text: #eef2f8 !important;
+        --muted: #9aa7bd !important; --amber: #f0943e !important; --emerald: #24c89c !important;
+      }
+      body { background: #0d1017 !important; color: #eef2f8 !important; }
+      .card, section.card { background: #151a24 !important; border-color: #263042 !important; box-shadow: 0 4px 14px rgba(0,0,0,0.32) !important; }
+      .module, .link-item { background: #10141d !important; border-color: #253044 !important; }
+      .thumb, figure.thumb { background: #10141d !important; border-color: #263042 !important; }
+    `;
+  }
+  // y2k-chrome
+  return `
+    :root {
+      --bg: #0c141f !important; --surface: #131f2f !important; --surface-2: #0b121c !important;
+      --card: #131f2f !important; --card-2: #182638 !important; --border: #355070 !important;
+      --cyan: #38e8ff !important; --accent: #38e8ff !important; --text: #ecf4ff !important;
+      --muted: #9cb3ce !important; --amber: #f59e42 !important; --emerald: #22d3a6 !important;
+    }
+    body { background: radial-gradient(circle at top right, #16263a 0%, #0c141f 62%) !important; color: #ecf4ff !important; }
+    .card, section.card { background: linear-gradient(180deg, #182638 0%, #111b29 100%) !important; border-color: #355070 !important; }
+  `;
+}
+
+function enhanceWorkspaceBoardHtml(rawHtml: string, theme: ThemeId): string {
   const html = rawHtml || '';
+  const themeStyle = `<style id="omnitool-live-theme">${buildBoardThemeCss(theme)}</style>`;
   const bridgeScript = `<script>
 document.addEventListener('click', function(ev) {
   var a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
@@ -26,10 +151,16 @@ document.addEventListener('click', function(ev) {
   window.parent.postMessage({ type: 'omnitool-open-link', href: href }, '*');
 }, true);
 </script>`;
-  if (/<\/body>/i.test(html)) {
-    return html.replace(/<\/body>/i, `${bridgeScript}\n</body>`);
+  let out = html;
+  if (/<\/head>/i.test(out)) {
+    out = out.replace(/<\/head>/i, `${themeStyle}\n</head>`);
+  } else {
+    out = `${themeStyle}\n${out}`;
   }
-  return `${html}\n${bridgeScript}`;
+  if (/<\/body>/i.test(out)) {
+    return out.replace(/<\/body>/i, `${bridgeScript}\n</body>`);
+  }
+  return `${out}\n${bridgeScript}`;
 }
 
 export default function App() {
@@ -833,7 +964,10 @@ export default function App() {
                     <iframe
                       title="Workspace Board"
                       sandbox="allow-scripts"
-                      srcDoc={enhanceWorkspaceBoardHtml(docs?.workspaceBoardHtml || '')}
+                      srcDoc={enhanceWorkspaceBoardHtml(
+                        docs?.workspaceBoardHtml || '',
+                        (config.theme as string) === 'steam' ? 'antigravity' : config.theme
+                      )}
                       style={{
                         flex: 1,
                         width: '100%',
