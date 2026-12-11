@@ -421,13 +421,69 @@ export default function App() {
                 </button>
               ))}
             </div>
+            {activeProject && (
+              <div className="sidebar-new-chat-row">
+                <button
+                  className="sidebar-new-btn claude"
+                  onClick={() => handleLaunch('claude')}
+                  title={`New Claude chat in ${activeProject.rootPath}`}
+                >
+                  <span className="mind-vendor-dot claude" /> + Claude
+                </button>
+                <button
+                  className="sidebar-new-btn codex"
+                  onClick={() => handleLaunch('codex')}
+                  title={`New Codex chat in ${activeProject.rootPath}`}
+                >
+                  <span className="mind-vendor-dot codex" /> + Codex
+                </button>
+                <button
+                  className="sidebar-new-btn antigravity"
+                  onClick={() => handleLaunch('antigravity')}
+                  title={`New Antigravity chat in ${activeProject.rootPath}`}
+                >
+                  <span className="mind-vendor-dot antigravity" /> + Agy
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="session-list">
             {filteredSessions.length === 0 && (
-              <div style={{ color: 'var(--text-muted)', padding: 12, textAlign: 'center' }}>
-                No sessions recorded for this project folder yet. Click <b>+ Claude</b>, <b>+ Codex</b>, or{' '}
-                <b>+ Antigravity</b> above to start one rooted here.
+              <div className="empty-chats-box">
+                <div className="empty-chats-title">
+                  {activeProject ? `No chats in ${activeProject.name} yet` : 'No project selected'}
+                </div>
+                <div className="empty-chats-sub">
+                  {activeProject
+                    ? `Start a new chat rooted in ${activeProject.rootPath}:`
+                    : 'Add or select a project folder above to start chatting.'}
+                </div>
+                {activeProject && (
+                  <div className="empty-chats-actions">
+                    <button
+                      className="empty-chat-launch-btn"
+                      onClick={() => handleLaunch('claude')}
+                    >
+                      <span className="mind-vendor-dot claude" />
+                      <span>New Claude Chat</span>
+                    </button>
+                    <button
+                      className="empty-chat-launch-btn"
+                      onClick={() => handleLaunch('codex')}
+                    >
+                      <span className="mind-vendor-dot codex" />
+                      <span>New Codex Chat</span>
+                    </button>
+                    <button
+                      className="empty-chat-launch-btn"
+                      onClick={() => handleLaunch('antigravity')}
+                    >
+                      <span className="mind-vendor-dot antigravity" />
+                      <span>New Antigravity Chat</span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
             {filteredSessions.map((s) => {

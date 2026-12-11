@@ -33,8 +33,7 @@ export class AgentLauncher {
       } else {
         const params = new URLSearchParams();
         params.append('folder', req.projectPath);
-        params.set('window', 'new');
-        // Claude Desktop handler rejects prompts starting with '/'
+        // Stay in the docked Claude Desktop window (do not force window=new)
         if (req.prompt && !req.prompt.trim().startsWith('/')) {
           params.set('q', req.prompt.trim());
         }
@@ -210,7 +209,10 @@ export class AgentLauncher {
         }
 
         let selectedViaUi = false;
-        if (
+        if (dockStatus.attached && !req.sessionId) {
+          // Click "+ New Conversation" in Antigravity Desktop's sidebar to start a fresh chat
+          selectedViaUi = await this.dockManager.selectChatByTitle('New Conversation');
+        } else if (
           dockStatus.attached &&
           req.sessionId &&
           req.sessionTitle &&
@@ -225,11 +227,15 @@ export class AgentLauncher {
           dockedVendor: 'antigravity',
           sessionId: req.sessionId,
           message: dockStatus.attached
-            ? selectedViaUi
-              ? `Selected "${req.sessionTitle}" in docked Antigravity Desktop`
-              : req.sessionTitle
-                ? `Docked Antigravity Desktop ("${req.sessionTitle}" not visible in sidebar — scroll/expand sidebar and click again)`
-                : `Docked installed Antigravity Desktop in split view (${dockStatus.windowTitle || 'Antigravity'})`
+            ? !req.sessionId
+              ? selectedViaUi
+                ? `Started new Antigravity chat for ${req.projectPath}`
+                : `Docked Antigravity Desktop for ${req.projectPath}`
+              : selectedViaUi
+                ? `Selected "${req.sessionTitle}" in docked Antigravity Desktop`
+                : req.sessionTitle
+                  ? `Docked Antigravity Desktop ("${req.sessionTitle}" not visible in sidebar — scroll/expand sidebar and click again)`
+                  : `Docked installed Antigravity Desktop in split view (${dockStatus.windowTitle || 'Antigravity'})`
             : `Launched installed Antigravity Desktop app.`
         };
       } catch (err) {

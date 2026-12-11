@@ -1599,3 +1599,118 @@ button, select, input, textarea {
   color: #666670;
   white-space: nowrap;
 }
+
+/* Sidebar New Chat Quick Row & Empty Project Launcher */
+.sidebar-new-chat-row {
+  display: flex;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.sidebar-new-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-bevel);
+  border-radius: 6px;
+  padding: 5px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.sidebar-new-btn:hover {
+  border-color: var(--accent-cyan);
+  background: var(--bg-card-inner);
+}
+
+[data-theme="antigravity"] .sidebar-new-btn {
+  background: #17171b;
+  border-color: #26262c;
+  color: #e4e4e7;
+  font-weight: 500;
+  border-radius: 7px;
+}
+
+[data-theme="antigravity"] .sidebar-new-btn:hover {
+  background: #222228;
+  border-color: #35353e;
+}
+
+.empty-chats-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 18px 12px;
+  margin-top: 6px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-bevel);
+  border-radius: 10px;
+}
+
+.empty-chats-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 5px;
+}
+
+.empty-chats-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 14px;
+  word-break: break-all;
+  line-height: 1.45;
+}
+
+.empty-chats-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+}
+
+.empty-chat-launch-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  background: var(--bg-card-inner);
+  color: var(--text-primary);
+  border: 1px solid var(--border-bevel);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.empty-chat-launch-btn:hover {
+  border-color: var(--accent-cyan);
+  filter: brightness(1.08);
+}
+
+[data-theme="antigravity"] .empty-chats-box {
+  background: #151518;
+  border-color: #232329;
+}
+
+[data-theme="antigravity"] .empty-chat-launch-btn {
+  background: #1c1c21;
+  border-color: #2b2b32;
+  font-weight: 500;
+}
+
+[data-theme="antigravity"] .empty-chat-launch-btn:hover {
+  background: #25252c;
+  border-color: #3d3d46;
+  filter: none;
+}
