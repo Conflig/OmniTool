@@ -155,16 +155,46 @@ export interface TelemetrySnapshot {
   quotas: VendorQuotaState;
 }
 
+export interface ProjectSkillsStatus {
+  hasClaudeSkills: boolean;
+  hasAgentsSkills: boolean;
+  synced: boolean;
+  needsSync: boolean;
+  skillCount: number;
+  summary: string;
+}
+
 export interface ProjectDocsPayload {
   projectId: string;
   rootPath: string;
   overviewPath: string;
+  overviewLabel: string;
   overviewMarkdown: string;
   agentsMdPath: string;
   agentsMarkdown: string;
   workspaceBoardPath: string;
   workspaceBoardHtml: string;
+  projectSkills: ProjectSkillsStatus;
   extraFiles: Array<{ name: string; relativePath: string; updatedAt: number }>;
+}
+
+export interface HandoffRequest {
+  projectId: string;
+  sourceVendor: VendorId;
+  sourceSessionId: string;
+  sourceTitle: string;
+  sourceModel?: string;
+  sourceActivity?: string;
+  sourceThinking?: string;
+  targetVendor: VendorId;
+  extraNote?: string;
+}
+
+export interface HandoffResult {
+  ok: boolean;
+  handoffPath: string;
+  copiedToClipboard: boolean;
+  message: string;
 }
 
 export interface LaunchRequest {

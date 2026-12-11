@@ -1,13 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
-import type { EmbedBoundsPayload, HubConfig, LaunchRequest, ProjectItem, VendorId } from '../shared/types';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron';
+import type { EmbedBoundsPayload, HandoffRequest, HubConfig, LaunchRequest, ProjectItem, VendorId } from '../shared/types';
 import {
+  createSessionHandoffFile,
   linkSharedGlobalSkills,
   loadOrCreateDefaultConfig,
   readProjectDocs,
+  resolveProjectOverviewPath,
   saveHubConfig,
-  scaffoldProjectDocsIfMissing
+  scaffoldProjectDocsIfMissing,
+  syncProjectSkills
 } from './configStore';
 import { discoverEnvironment } from './resolveEnvironment';
 import { DesktopDockManager } from './desktopDockManager';
@@ -181,17 +184,55 @@ function registerIpcHandlers(): void {
       const docsDir = path.join(proj.rootPath, proj.docsDir || 'docs');
       fs.mkdirSync(docsDir, { recursive: true });
 
+      const resolvedOverview = resolveProjectOverviewPath(proj);
       const dest =
         payload.target === 'overview'
-          ? path.join(docsDir, 'Overview.md')
+          ? resolvedOverview.fullPath
           : payload.target === 'board'
             ? path.join(docsDir, 'Workspace Board.html')
             : path.join(proj.rootPath, 'AGENTS.md');
 
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, payload.content, 'utf8');
       return readProjectDocs(proj);
     }
   );
+
+  ipcMain.handle('hub:project:syncSkills', async (_e, projectId: string) => {
+    const proj = currentConfig.projects.find((p) => p.id === projectId);
+    if (!proj) return { ok: false, message: 'Project not found', docs: null };
+    const res = syncProjectSkills(proj.rootPath);
+    return { ok: res.ok, message: res.message, docs: readProjectDocs(proj) };
+  });
+
+  ipcMain.handle('hub:session:handoff', async (_e, req: HandoffRequest) => {
+    const proj = currentConfig.projects.find((p) => p.id === req.projectId);
+    if (!proj || !agentLauncher) {
+      return { ok: false, handoffPath: '', copiedToClipboard: false, message: 'Project or launcher not ready' };
+    }
+    const { handoffPath, prompt } = createSessionHandoffFile(proj, req);
+    let copied = false;
+    if (req.targetVendor === 'antigravity') {
+      clipboard.writeText(prompt);
+      copied = true;
+    }
+    const launchRes = await agentLauncher.launch(
+      {
+        vendor: req.targetVendor,
+        projectPath: proj.rootPath,
+        prompt
+      },
+      currentConfig
+    );
+    return {
+      ok: launchRes.ok,
+      handoffPath,
+      copiedToClipboard: copied,
+      message: copied
+        ? `Handoff saved & prompt copied — press Ctrl+V in Antigravity (${path.basename(handoffPath)})`
+        : `Handed off to ${req.targetVendor.toUpperCase()} (${path.basename(handoffPath)})`
+    };
+  });
 
   ipcMain.handle('hub:skills:link', async (_e, globalSkillsDir: string) => {
     currentConfig.globalSkillsDir = globalSkillsDir;

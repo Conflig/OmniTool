@@ -2,6 +2,8 @@ import type {
   DiscoveredEnvironment,
   DockStatus,
   EmbedBoundsPayload,
+  HandoffRequest,
+  HandoffResult,
   HubConfig,
   LaunchRequest,
   LaunchResult,
@@ -28,6 +30,8 @@ export interface OmniToolBridge {
     telemetry: TelemetrySnapshot;
   }>;
   scaffoldProjectDocs: (projectId: string) => Promise<ProjectDocsPayload | null>;
+  syncProjectSkills: (projectId: string) => Promise<{ ok: boolean; message: string; docs: ProjectDocsPayload | null }>;
+  handoffSession: (req: HandoffRequest) => Promise<HandoffResult>;
   readDocs: (projectId: string) => Promise<ProjectDocsPayload | null>;
   saveDocFile: (payload: {
     projectId: string;

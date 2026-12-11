@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { app } from 'electron';
-import type { HubConfig, ProjectDocsPayload, ProjectItem } from '../shared/types';
+import type { HubConfig, ProjectDocsPayload, ProjectItem, ProjectSkillsStatus, VendorId } from '../shared/types';
 import { discoverEnvironment } from './resolveEnvironment';
 
 function getTemplatesRoot(): string {
@@ -116,6 +116,214 @@ export function saveHubConfig(config: HubConfig): string {
   return configPath;
 }
 
+export function resolveProjectOverviewPath(project: ProjectItem): { fullPath: string; label: string } {
+  const docsDirName = project.docsDir || 'docs';
+  const docsPath = path.join(project.rootPath, docsDirName);
+  const candidates = [
+    { fullPath: path.join(docsPath, 'Overview.md'), label: `${docsDirName}/Overview.md` },
+    { fullPath: path.join(docsPath, 'README.md'), label: `${docsDirName}/README.md` },
+    { fullPath: path.join(project.rootPath, 'README.md'), label: 'README.md' }
+  ];
+  for (const c of candidates) {
+    if (fs.existsSync(c.fullPath)) return c;
+  }
+  return candidates[0];
+}
+
+export function inspectProjectSkills(projectRoot: string): ProjectSkillsStatus {
+  const claudeSkills = path.join(projectRoot, '.claude', 'skills');
+  const agentsSkills = path.join(projectRoot, '.agents', 'skills');
+  const hasClaude = fs.existsSync(claudeSkills);
+  const hasAgents = fs.existsSync(agentsSkills);
+
+  if (!hasClaude && !hasAgents) {
+    return {
+      hasClaudeSkills: false,
+      hasAgentsSkills: false,
+      synced: true,
+      needsSync: false,
+      skillCount: 0,
+      summary: 'No project-local skills'
+    };
+  }
+
+  let sameRealPath = false;
+  if (hasClaude && hasAgents) {
+    try {
+      const r1 = fs.realpathSync(claudeSkills).toLowerCase();
+      const r2 = fs.realpathSync(agentsSkills).toLowerCase();
+      sameRealPath = r1 === r2;
+    } catch {}
+  }
+
+  let count = 0;
+  try {
+    const dirToCount = hasAgents ? agentsSkills : claudeSkills;
+    count = fs.readdirSync(dirToCount, { withFileTypes: true }).filter((d) => !d.name.startsWith('.')).length;
+  } catch {}
+
+  if (hasClaude && hasAgents && sameRealPath) {
+    return {
+      hasClaudeSkills: true,
+      hasAgentsSkills: true,
+      synced: true,
+      needsSync: false,
+      skillCount: count,
+      summary: `${count} project skill${count === 1 ? '' : 's'} synced (.claude ↔ .agents)`
+    };
+  }
+
+  if (hasClaude && !hasAgents) {
+    return {
+      hasClaudeSkills: true,
+      hasAgentsSkills: false,
+      synced: false,
+      needsSync: true,
+      skillCount: count,
+      summary: `${count} skill${count === 1 ? '' : 's'} in .claude/skills only (Codex & Antigravity miss them)`
+    };
+  }
+
+  if (!hasClaude && hasAgents) {
+    return {
+      hasClaudeSkills: false,
+      hasAgentsSkills: true,
+      synced: false,
+      needsSync: true,
+      skillCount: count,
+      summary: `${count} skill${count === 1 ? '' : 's'} in .agents/skills only (Claude misses them)`
+    };
+  }
+
+  return {
+    hasClaudeSkills: true,
+    hasAgentsSkills: true,
+    synced: false,
+    needsSync: true,
+    skillCount: count,
+    summary: 'Separate .claude/skills and .agents/skills folders (not linked)'
+  };
+}
+
+export function syncProjectSkills(projectRoot: string): { ok: boolean; message: string; status: ProjectSkillsStatus } {
+  const claudeSkills = path.join(projectRoot, '.claude', 'skills');
+  const agentsSkills = path.join(projectRoot, '.agents', 'skills');
+  const hasClaude = fs.existsSync(claudeSkills);
+  const hasAgents = fs.existsSync(agentsSkills);
+
+  const linkDir = (linkPath: string, targetPath: string) => {
+    fs.mkdirSync(path.dirname(linkPath), { recursive: true });
+    if (process.platform === 'win32') {
+      execFileSync('cmd.exe', ['/c', 'mklink', '/J', linkPath, targetPath], { stdio: 'ignore' });
+    } else {
+      fs.symlinkSync(targetPath, linkPath, 'dir');
+    }
+  };
+
+  try {
+    if (!hasClaude && !hasAgents) {
+      return { ok: true, message: 'No project-local skills folders found to sync.', status: inspectProjectSkills(projectRoot) };
+    }
+
+    if (hasClaude && !hasAgents) {
+      linkDir(agentsSkills, claudeSkills);
+      return {
+        ok: true,
+        message: 'Linked .agents/skills -> .claude/skills (now visible to Claude, Codex & Antigravity).',
+        status: inspectProjectSkills(projectRoot)
+      };
+    }
+
+    if (!hasClaude && hasAgents) {
+      linkDir(claudeSkills, agentsSkills);
+      return {
+        ok: true,
+        message: 'Linked .claude/skills -> .agents/skills (now visible to Claude, Codex & Antigravity).',
+        status: inspectProjectSkills(projectRoot)
+      };
+    }
+
+    // Both exist — check if already linked
+    const current = inspectProjectSkills(projectRoot);
+    if (current.synced) {
+      return { ok: true, message: 'Project skills are already synced.', status: current };
+    }
+
+    // Merge missing skills from .claude/skills -> .agents/skills, back up .claude/skills, and link
+    fs.cpSync(claudeSkills, agentsSkills, { recursive: true, force: false });
+    const backup = `${claudeSkills}.backup-${Date.now()}`;
+    fs.renameSync(claudeSkills, backup);
+    linkDir(claudeSkills, agentsSkills);
+    return {
+      ok: true,
+      message: `Merged & linked .claude/skills -> .agents/skills (backup saved at ${path.basename(backup)}).`,
+      status: inspectProjectSkills(projectRoot)
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: `Failed syncing project skills: ${(err as Error).message}`,
+      status: inspectProjectSkills(projectRoot)
+    };
+  }
+}
+
+export function createSessionHandoffFile(
+  project: ProjectItem,
+  info: {
+    sourceVendor: VendorId;
+    sourceSessionId: string;
+    sourceTitle: string;
+    sourceModel?: string;
+    sourceActivity?: string;
+    sourceThinking?: string;
+    targetVendor: VendorId;
+    extraNote?: string;
+  }
+): { handoffPath: string; prompt: string } {
+  const handoffsDir = path.join(project.rootPath, '.hub', 'handoffs');
+  fs.mkdirSync(handoffsDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const handoffPath = path.join(handoffsDir, `handoff-${stamp}.md`);
+  const overview = resolveProjectOverviewPath(project);
+
+  const lines = [
+    `# Cross-Agent Handoff — ${project.name}`,
+    '',
+    `- **Project Root:** \`${project.rootPath}\``,
+    `- **Rules File:** \`AGENTS.md\` (read first)`,
+    `- **Project Index:** \`${overview.label}\``,
+    `- **From Agent:** ${info.sourceVendor.toUpperCase()} (${info.sourceModel || 'default'}) — "${info.sourceTitle}"`,
+    `- **Target Agent:** ${info.targetVendor.toUpperCase()}`,
+    `- **Created:** ${new Date().toISOString()}`,
+    ''
+  ];
+
+  if (info.extraNote && info.extraNote.trim()) {
+    lines.push('## Handoff Goal / Note', '', info.extraNote.trim(), '');
+  }
+
+  if (info.sourceActivity && info.sourceActivity.trim() && info.sourceActivity !== 'Idle' && info.sourceActivity !== 'Ready') {
+    lines.push('## Last Observed Step', '', `- \`${info.sourceActivity.trim()}\``, '');
+  }
+
+  if (info.sourceThinking && info.sourceThinking.trim() && !info.sourceThinking.startsWith('Waiting for') && !info.sourceThinking.startsWith('Plaintext planner')) {
+    lines.push('## Latest Reasoning Context', '', info.sourceThinking.trim().slice(0, 2000), '');
+  }
+
+  lines.push(
+    '## Instructions for Receiving Agent',
+    '',
+    `1. Read \`AGENTS.md\` and \`${overview.label}\` in \`${project.rootPath}\` first.`,
+    '2. Inspect git status or recent files in the workspace to verify current state before editing.',
+    '3. Continue the task cleanly and record durable architectural decisions in repo docs (not private agent memory).'
+  );
+
+  fs.writeFileSync(handoffPath, lines.join('\n') + '\n', 'utf8');
+  const prompt = `Read "${handoffPath}" and AGENTS.md to continue "${info.sourceTitle}" in ${project.rootPath}.`;
+  return { handoffPath, prompt };
+}
+
 export function scaffoldProjectDocsIfMissing(project: ProjectItem): void {
   const templatesDir = path.join(getTemplatesRoot(), 'project-docs');
   const docsPath = path.join(project.rootPath, project.docsDir || 'docs');
@@ -132,7 +340,11 @@ export function scaffoldProjectDocsIfMissing(project: ProjectItem): void {
     fs.writeFileSync(destPath, content, 'utf8');
   };
 
-  applyTemplate('Overview.md', path.join(docsPath, 'Overview.md'));
+  // Only create docs/Overview.md if the project doesn't already have docs/README.md or README.md
+  const resolvedOverview = resolveProjectOverviewPath(project);
+  if (!fs.existsSync(resolvedOverview.fullPath)) {
+    applyTemplate('Overview.md', path.join(docsPath, 'Overview.md'));
+  }
   applyTemplate('Workspace Board.html', path.join(docsPath, 'Workspace Board.html'));
   applyTemplate('AGENTS.md', path.join(project.rootPath, 'AGENTS.md'));
   applyTemplate('CLAUDE.md', path.join(project.rootPath, 'CLAUDE.md'));
@@ -140,7 +352,8 @@ export function scaffoldProjectDocsIfMissing(project: ProjectItem): void {
 
 export function readProjectDocs(project: ProjectItem): ProjectDocsPayload {
   const docsPath = path.join(project.rootPath, project.docsDir || 'docs');
-  const overviewPath = path.join(docsPath, 'Overview.md');
+  const resolvedOverview = resolveProjectOverviewPath(project);
+  const overviewPath = resolvedOverview.fullPath;
   const workspaceBoardPath = path.join(docsPath, 'Workspace Board.html');
   const agentsMdPath = path.join(project.rootPath, 'AGENTS.md');
 
@@ -173,9 +386,10 @@ export function readProjectDocs(project: ProjectItem): ProjectDocsPayload {
     projectId: project.id,
     rootPath: project.rootPath,
     overviewPath,
+    overviewLabel: resolvedOverview.label,
     overviewMarkdown: safeRead(
       overviewPath,
-      `# ${project.name}\n\nNo \`docs/Overview.md\` file exists in this project yet. Click **Initialize Docs Scaffold** or save edits here to create it.`
+      `# ${project.name}\n\nNo \`docs/Overview.md\`, \`docs/README.md\`, or \`README.md\` exists in this project yet. Click **Scaffold Missing Docs** or save edits here to create \`docs/Overview.md\`.`
     ),
     agentsMdPath,
     agentsMarkdown: safeRead(
@@ -187,6 +401,7 @@ export function readProjectDocs(project: ProjectItem): ProjectDocsPayload {
       workspaceBoardPath,
       `<html><body style="background:#0d1420;color:#9bb2ce;font-family:sans-serif;padding:24px;"><h3>No Workspace Board.html yet</h3><p>Click <b>Scaffold Docs</b> in OmniTool or ask any agent to generate <code>docs/Workspace Board.html</code>.</p></body></html>`
     ),
+    projectSkills: inspectProjectSkills(project.rootPath),
     extraFiles: extraFiles.sort((a, b) => b.updatedAt - a.updatedAt)
   };
 }

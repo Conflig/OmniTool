@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type {
   DockStatus,
   EmbedBoundsPayload,
+  HandoffRequest,
   HubConfig,
   LaunchRequest,
   TelemetrySnapshot,
@@ -17,6 +18,8 @@ const omniToolApi = {
   addProject: (payload: { name: string; rootPath: string; scaffoldDocs: boolean }) =>
     ipcRenderer.invoke('hub:project:add', payload),
   scaffoldProjectDocs: (projectId: string) => ipcRenderer.invoke('hub:project:scaffold', projectId),
+  syncProjectSkills: (projectId: string) => ipcRenderer.invoke('hub:project:syncSkills', projectId),
+  handoffSession: (req: HandoffRequest) => ipcRenderer.invoke('hub:session:handoff', req),
   readDocs: (projectId: string) => ipcRenderer.invoke('hub:docs:read', projectId),
   saveDocFile: (payload: { projectId: string; target: 'overview' | 'agents' | 'board'; content: string }) =>
     ipcRenderer.invoke('hub:docs:saveFile', payload),

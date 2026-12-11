@@ -51,8 +51,17 @@ export default function App() {
   const [newProjName, setNewProjName] = useState('');
   const [newProjPath, setNewProjPath] = useState('');
   const [newProjScaffold, setNewProjScaffold] = useState(true);
+  const [handoffSource, setHandoffSource] = useState<{
+    vendor: VendorId;
+    id: string;
+    title: string;
+    model: string;
+    activity: string;
+  } | null>(null);
+  const [handoffTarget, setHandoffTarget] = useState<VendorId>('claude');
+  const [handoffNote, setHandoffNote] = useState('');
 
-  const anyModalOpen = showSetupModal || showNewProjectModal;
+  const anyModalOpen = showSetupModal || showNewProjectModal || Boolean(handoffSource);
 
   useEffect(() => {
     window.omniTool.init().then((res) => {
@@ -200,6 +209,51 @@ export default function App() {
     if (!config) return;
     await updateConfig({ hiddenSessionIds: [] });
     setStatusBanner('Restored all hidden chats');
+  };
+
+  const handleOpenHandoffModal = (s: {
+    vendor: VendorId;
+    id: string;
+    title: string;
+    model: string;
+    lastActivity: string;
+  }) => {
+    const defaultTarget: VendorId =
+      s.vendor === 'claude' ? 'codex' : s.vendor === 'codex' ? 'antigravity' : 'claude';
+    setHandoffSource({
+      vendor: s.vendor,
+      id: s.id,
+      title: s.title,
+      model: s.model,
+      activity: s.lastActivity
+    });
+    setHandoffTarget(defaultTarget);
+    setHandoffNote('');
+  };
+
+  const handleConfirmHandoff = async () => {
+    if (!activeProject || !handoffSource) return;
+    const matchingWorker = (telemetry?.workers || []).find(
+      (w) => w.vendor === handoffSource.vendor && w.id === handoffSource.id
+    );
+    const req = {
+      projectId: activeProject.id,
+      sourceVendor: handoffSource.vendor,
+      sourceSessionId: handoffSource.id,
+      sourceTitle: handoffSource.title,
+      sourceModel: handoffSource.model,
+      sourceActivity: handoffSource.activity,
+      sourceThinking: matchingWorker?.thinkingText,
+      targetVendor: handoffTarget,
+      extraNote: handoffNote
+    };
+    setHandoffSource(null);
+    if (layoutMode === 'workspace') {
+      setLayoutMode('split');
+    }
+    setStatusBanner(`Handing off "${req.sourceTitle}" to ${handoffTarget.toUpperCase()}...`);
+    const res = await window.omniTool.handoffSession(req);
+    setStatusBanner(res.message);
   };
 
   const handleUndockAndClose = async (closePane: boolean) => {
@@ -521,6 +575,16 @@ export default function App() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
                       <button
                         className="icon-mini-btn"
+                        title="Handoff this chat to Claude, Codex, or Antigravity"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenHandoffModal(s);
+                        }}
+                      >
+                        ⇄
+                      </button>
+                      <button
+                        className="icon-mini-btn"
                         title="Rename chat"
                         onClick={(e) => {
                           e.stopPropagation();
@@ -604,7 +668,7 @@ export default function App() {
             <main className="docs-pane">
               <nav className="tab-bar">
                 <button className={`tab-btn ${activeTab === 'overview' ? 'active' : ''}`} onClick={() => setActiveTab('overview')}>
-                  📄 Overview.md
+                  📄 {docs?.overviewLabel || 'Overview.md'}
                 </button>
                 <button className={`tab-btn ${activeTab === 'board' ? 'active' : ''}`} onClick={() => setActiveTab('board')}>
                   🗂️ Workspace Board.html
@@ -625,7 +689,28 @@ export default function App() {
                   {activeProject ? `${activeProject.rootPath} / ${activeProject.docsDir}` : 'Select or create a project'}
                 </span>
                 {activeProject && (
-                  <div style={{ display: 'flex', gap: 8 }}>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    {docs?.projectSkills?.needsSync ? (
+                      <button
+                        className="mini-btn"
+                        style={{ borderColor: 'var(--accent-claude)', color: 'var(--accent-claude)' }}
+                        title={docs.projectSkills.summary}
+                        onClick={async () => {
+                          const res = await window.omniTool.syncProjectSkills(activeProject.id);
+                          if (res.docs) setDocs(res.docs);
+                          setStatusBanner(res.message);
+                        }}
+                      >
+                        ⚠ Sync Project Skills
+                      </button>
+                    ) : docs?.projectSkills && docs.projectSkills.skillCount > 0 ? (
+                      <span
+                        style={{ fontSize: 11, color: 'var(--accent-codex)' }}
+                        title={docs.projectSkills.summary}
+                      >
+                        ✓ {docs.projectSkills.skillCount} skills synced
+                      </span>
+                    ) : null}
                     <button
                       className="mini-btn"
                       onClick={async () => {
@@ -1004,6 +1089,18 @@ export default function App() {
                   ))}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                  {dockStatus.vendor === 'antigravity' && activeProject && (
+                    <button
+                      className="mini-btn"
+                      title={`Antigravity workspace guard: make sure Antigravity is set to ${activeProject.rootPath}. Click to copy path.`}
+                      onClick={() => {
+                        navigator.clipboard.writeText(activeProject.rootPath);
+                        setStatusBanner(`Copied active project path (${activeProject.rootPath}) for Antigravity workspace.`);
+                      }}
+                    >
+                      📋 {activeProject.name}
+                    </button>
+                  )}
                   {dockStatus.vendor && (
                     <button
                       className="mini-btn"
@@ -1054,6 +1151,64 @@ export default function App() {
           )}
         </div>
       </div>
+
+      {/* Cross-Agent Handoff Modal (Claude <-> Codex <-> Antigravity) */}
+      {handoffSource && activeProject && (
+        <div className="modal-backdrop" onClick={() => setHandoffSource(null)}>
+          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ marginBottom: 6 }}>Cross-Agent Handoff</h2>
+            <p style={{ color: 'var(--text-secondary)', marginBottom: 14, fontSize: 12 }}>
+              Saves a handoff brief in <code>.hub/handoffs/</code> referencing <code>AGENTS.md</code> and{' '}
+              <code>{docs?.overviewLabel || 'Overview.md'}</code>, then opens a fresh chat in your target agent rooted in{' '}
+              <code>{activeProject.rootPath}</code>.
+            </p>
+
+            <div className="form-row">
+              <label>Source Chat</label>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+                <span className={`vendor-tag ${handoffSource.vendor}`}>{handoffSource.vendor}</span>
+                <strong>{handoffSource.title}</strong>
+              </div>
+            </div>
+
+            <div className="form-row">
+              <label>Hand off to</label>
+              <div style={{ display: 'flex', gap: 8 }}>
+                {(['claude', 'codex', 'antigravity'] as const).map((v) => (
+                  <button
+                    key={v}
+                    className={`mini-btn ${handoffTarget === v ? 'dock-active' : ''}`}
+                    style={{ flex: 1, padding: '7px 10px' }}
+                    onClick={() => setHandoffTarget(v)}
+                  >
+                    {v === 'claude' ? 'Claude Desktop' : v === 'codex' ? 'Codex Desktop' : 'Antigravity Desktop'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="form-row">
+              <label>Optional Handoff Note (what should the next agent focus on?)</label>
+              <textarea
+                className="form-input"
+                rows={3}
+                placeholder="e.g. Review the latest changes and fix the remaining edge case..."
+                value={handoffNote}
+                onChange={(e) => setHandoffNote(e.target.value)}
+              />
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+              <button className="mini-btn" onClick={() => setHandoffSource(null)}>
+                Cancel
+              </button>
+              <button className="gel-btn gel-codex" onClick={handleConfirmHandoff}>
+                Handoff &amp; Open {handoffTarget[0].toUpperCase() + handoffTarget.slice(1)}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Add / Create Project Modal */}
       {showNewProjectModal && (
