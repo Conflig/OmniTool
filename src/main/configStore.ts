@@ -345,6 +345,78 @@ export function scaffoldProjectDocsIfMissing(project: ProjectItem): void {
   applyTemplate('CLAUDE.md', path.join(project.rootPath, 'CLAUDE.md'));
 }
 
+const IMAGE_MIME_BY_EXT: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.bmp': 'image/bmp',
+  '.ico': 'image/x-icon',
+  '.avif': 'image/avif'
+};
+
+function resolveLocalAssetToDataUri(rawRef: string, projectRoot: string, docsPath: string): string | null {
+  const trimmed = (rawRef || '').trim();
+  if (
+    !trimmed ||
+    /^(https?:|data:|blob:|mailto:|javascript:|#|\/\/)/i.test(trimmed)
+  ) {
+    return null;
+  }
+
+  let cleaned = trimmed.split('#')[0].split('?')[0];
+  try {
+    cleaned = decodeURIComponent(cleaned);
+  } catch {}
+  if (cleaned.startsWith('file:///')) {
+    cleaned = cleaned.replace(/^file:\/\/\//, '');
+  }
+
+  const ext = path.extname(cleaned).toLowerCase();
+  const mime = IMAGE_MIME_BY_EXT[ext];
+  if (!mime) return null;
+
+  const candidates = path.isAbsolute(cleaned)
+    ? [cleaned]
+    : [path.resolve(docsPath, cleaned), path.resolve(projectRoot, cleaned)];
+
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate)) {
+        const stat = fs.statSync(candidate);
+        if (stat.isFile() && stat.size <= 15 * 1024 * 1024) {
+          const b64 = fs.readFileSync(candidate).toString('base64');
+          return `data:${mime};base64,${b64}`;
+        }
+      }
+    } catch {}
+  }
+  return null;
+}
+
+function inlineLocalBoardAssets(html: string, projectRoot: string, docsPath: string): string {
+  if (!html) return html;
+  // 1. Inline <img src="..."> / <source srcset="..."> local image references
+  let out = html.replace(
+    /(<(?:img|source)\b[^>]*?\bsrc\s*=\s*)(["'])([^"']+)\2/gi,
+    (full, prefix: string, quote: string, srcVal: string) => {
+      const dataUri = resolveLocalAssetToDataUri(srcVal, projectRoot, docsPath);
+      return dataUri ? `${prefix}${quote}${dataUri}${quote}` : full;
+    }
+  );
+  // 2. Inline CSS url(...) local image references
+  out = out.replace(
+    /url\(\s*(["']?)([^)"']+)\1\s*\)/gi,
+    (full, quote: string, urlVal: string) => {
+      const dataUri = resolveLocalAssetToDataUri(urlVal, projectRoot, docsPath);
+      return dataUri ? `url(${quote}${dataUri}${quote})` : full;
+    }
+  );
+  return out;
+}
+
 export function readProjectDocs(project: ProjectItem): ProjectDocsPayload {
   const docsPath = path.join(project.rootPath, project.docsDir || 'docs');
   const resolvedOverview = resolveProjectOverviewPath(project);
@@ -392,9 +464,13 @@ export function readProjectDocs(project: ProjectItem): ProjectDocsPayload {
       `# ${project.name} — AGENTS.md\n\nNo \`AGENTS.md\` file found in \`${project.rootPath}\` yet.`
     ),
     workspaceBoardPath,
-    workspaceBoardHtml: safeRead(
-      workspaceBoardPath,
-      `<html><body style="background:#0d1420;color:#9bb2ce;font-family:sans-serif;padding:24px;"><h3>No Workspace Board.html yet</h3><p>Click <b>Scaffold Docs</b> in OmniTool or ask any agent to generate <code>docs/Workspace Board.html</code>.</p></body></html>`
+    workspaceBoardHtml: inlineLocalBoardAssets(
+      safeRead(
+        workspaceBoardPath,
+        `<html><body style="background:#0b0b0c;color:#9898a0;font-family:sans-serif;padding:24px;"><h3>No Workspace Board.html yet</h3><p>Click <b>Scaffold Missing Docs</b> in OmniTool or ask any agent to generate <code>docs/Workspace Board.html</code>.</p></body></html>`
+      ),
+      project.rootPath,
+      docsPath
     ),
     projectSkills: inspectProjectSkills(project.rootPath),
     extraFiles: extraFiles.sort((a, b) => b.updatedAt - a.updatedAt)

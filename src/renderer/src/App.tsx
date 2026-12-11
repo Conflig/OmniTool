@@ -14,12 +14,8 @@ import ProjectMindView from './components/ProjectMindView';
 type ActiveTab = 'board' | 'thinking' | 'quotas' | 'agents';
 type LayoutMode = 'workspace' | 'split' | 'chat';
 
-function enhanceWorkspaceBoardHtml(rawHtml: string, boardPath?: string): string {
+function enhanceWorkspaceBoardHtml(rawHtml: string): string {
   const html = rawHtml || '';
-  const dirUrl = boardPath
-    ? `file:///${boardPath.replace(/\\/g, '/').replace(/\/[^/]*$/, '/')}`
-    : '';
-  const baseTag = dirUrl ? `<base href="${dirUrl.replace(/"/g, '&quot;')}" />` : '';
   const bridgeScript = `<script>
 document.addEventListener('click', function(ev) {
   var a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
@@ -30,12 +26,10 @@ document.addEventListener('click', function(ev) {
   window.parent.postMessage({ type: 'omnitool-open-link', href: href }, '*');
 }, true);
 </script>`;
-  if (/<head[^>]*>/i.test(html)) {
-    return html
-      .replace(/<head[^>]*>/i, (m) => `${m}\n${baseTag}`)
-      .replace(/<\/body>/i, `${bridgeScript}\n</body>`);
+  if (/<\/body>/i.test(html)) {
+    return html.replace(/<\/body>/i, `${bridgeScript}\n</body>`);
   }
-  return `${baseTag}\n${html}\n${bridgeScript}`;
+  return `${html}\n${bridgeScript}`;
 }
 
 export default function App() {
@@ -105,10 +99,14 @@ export default function App() {
     const unsubDock = window.omniTool.onDockStatus((status) => {
       setDockStatus(status);
     });
+    const unsubDocs = window.omniTool.onDocsUpdated((nextDocs) => {
+      setDocs(nextDocs);
+    });
     window.omniTool.getDockStatus().then(setDockStatus).catch(() => {});
     return () => {
       unsubTelemetry();
       unsubDock();
+      unsubDocs();
     };
   }, []);
 
@@ -835,7 +833,7 @@ export default function App() {
                     <iframe
                       title="Workspace Board"
                       sandbox="allow-scripts"
-                      srcDoc={enhanceWorkspaceBoardHtml(docs?.workspaceBoardHtml || '', docs?.workspaceBoardPath)}
+                      srcDoc={enhanceWorkspaceBoardHtml(docs?.workspaceBoardHtml || '')}
                       style={{
                         flex: 1,
                         width: '100%',

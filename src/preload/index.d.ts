@@ -50,6 +50,7 @@ export interface OmniToolBridge {
   openDocLink: (payload: { projectRoot: string; href: string }) => Promise<{ ok: boolean; message: string }>;
   testNotification: () => Promise<{ ok: boolean }>;
   onAlertOpen: (cb: (ev: { vendor: VendorId; sessionId: string; title: string }) => void) => () => void;
+  onDocsUpdated: (cb: (docs: ProjectDocsPayload) => void) => () => void;
   onTelemetry: (cb: (snap: TelemetrySnapshot) => void) => () => void;
 }
 

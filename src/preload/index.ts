@@ -5,6 +5,7 @@ import type {
   HandoffRequest,
   HubConfig,
   LaunchRequest,
+  ProjectDocsPayload,
   TelemetrySnapshot,
   VendorId
 } from '../shared/types';
@@ -42,6 +43,11 @@ const omniToolApi = {
     const handler = (_e: unknown, ev: { vendor: VendorId; sessionId: string; title: string }) => cb(ev);
     ipcRenderer.on('hub:alert:open', handler);
     return () => ipcRenderer.removeListener('hub:alert:open', handler);
+  },
+  onDocsUpdated: (cb: (docs: ProjectDocsPayload) => void) => {
+    const handler = (_e: unknown, docs: ProjectDocsPayload) => cb(docs);
+    ipcRenderer.on('hub:docs:updated', handler);
+    return () => ipcRenderer.removeListener('hub:docs:updated', handler);
   },
   onTelemetry: (cb: (snap: TelemetrySnapshot) => void) => {
     const handler = (_e: unknown, snap: TelemetrySnapshot) => cb(snap);

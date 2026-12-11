@@ -27,6 +27,7 @@ let agentLauncher: AgentLauncher | null = null;
 let notificationManager: NotificationManager | null = null;
 const telemetryEngine = new TelemetryEngine();
 let pollTimer: NodeJS.Timeout | null = null;
+let lastBoardMtimeKey = '';
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.omnitool.desktop');
@@ -83,6 +84,23 @@ async function createWindow(): Promise<void> {
     const notifRes = notificationManager?.processSnapshot(snap, currentConfig);
     snap.unreadSessionKeys = notifRes?.unreadKeys || [];
     mainWindow.webContents.send('hub:telemetry:push', snap);
+
+    // Live auto-refresh Workspace Board.html / AGENTS.md whenever an agent edits them on disk
+    const activeProj =
+      currentConfig.projects.find((p) => p.id === currentConfig.activeProjectId) || currentConfig.projects[0];
+    if (activeProj) {
+      const boardFile = path.join(activeProj.rootPath, activeProj.docsDir || 'docs', 'Workspace Board.html');
+      const agentsFile = path.join(activeProj.rootPath, 'AGENTS.md');
+      let m1 = 0;
+      let m2 = 0;
+      try { if (fs.existsSync(boardFile)) m1 = fs.statSync(boardFile).mtimeMs; } catch {}
+      try { if (fs.existsSync(agentsFile)) m2 = fs.statSync(agentsFile).mtimeMs; } catch {}
+      const sig = `${activeProj.id}:${m1}:${m2}`;
+      if (lastBoardMtimeKey && sig !== lastBoardMtimeKey) {
+        mainWindow.webContents.send('hub:docs:updated', readProjectDocs(activeProj));
+      }
+      lastBoardMtimeKey = sig;
+    }
   }, 2200);
 
   mainWindow.on('closed', () => {
