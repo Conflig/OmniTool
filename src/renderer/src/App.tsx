@@ -11,8 +11,32 @@ import type {
 import { renderMarkdownToHtml } from './utils/markdown';
 import ProjectMindView from './components/ProjectMindView';
 
-type ActiveTab = 'overview' | 'board' | 'thinking' | 'quotas' | 'agents';
+type ActiveTab = 'board' | 'thinking' | 'quotas' | 'agents';
 type LayoutMode = 'workspace' | 'split' | 'chat';
+
+function enhanceWorkspaceBoardHtml(rawHtml: string, boardPath?: string): string {
+  const html = rawHtml || '';
+  const dirUrl = boardPath
+    ? `file:///${boardPath.replace(/\\/g, '/').replace(/\/[^/]*$/, '/')}`
+    : '';
+  const baseTag = dirUrl ? `<base href="${dirUrl.replace(/"/g, '&quot;')}" />` : '';
+  const bridgeScript = `<script>
+document.addEventListener('click', function(ev) {
+  var a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+  if (!a) return;
+  var href = a.getAttribute('href');
+  if (!href || href.startsWith('#')) return;
+  ev.preventDefault();
+  window.parent.postMessage({ type: 'omnitool-open-link', href: href }, '*');
+}, true);
+</script>`;
+  if (/<head[^>]*>/i.test(html)) {
+    return html
+      .replace(/<head[^>]*>/i, (m) => `${m}\n${baseTag}`)
+      .replace(/<\/body>/i, `${bridgeScript}\n</body>`);
+  }
+  return `${baseTag}\n${html}\n${bridgeScript}`;
+}
 
 export default function App() {
   const [config, setConfig] = useState<HubConfig | null>(null);
@@ -20,7 +44,7 @@ export default function App() {
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot | null>(null);
   const [docs, setDocs] = useState<ProjectDocsPayload | null>(null);
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('board');
   const [thinkingViewMode, setThinkingViewMode] = useState<'mind' | 'cards'>('mind');
   const [layoutMode, setLayoutMode] = useState<LayoutMode>('workspace');
   const [vendorFilter, setVendorFilter] = useState<'all' | VendorId>('all');
@@ -28,8 +52,6 @@ export default function App() {
   const [statusBanner, setStatusBanner] = useState<string>('');
 
   // Editors
-  const [editingOverview, setEditingOverview] = useState(false);
-  const [overviewDraft, setOverviewDraft] = useState('');
   const [editingAgentsMd, setEditingAgentsMd] = useState(false);
   const [agentsMdDraft, setAgentsMdDraft] = useState('');
 
@@ -132,11 +154,25 @@ export default function App() {
     setTelemetry(saved.telemetry);
   };
 
+  // Handle clicks on file/URL links inside the Workspace Board HTML iframe
+  useEffect(() => {
+    const onMessage = async (ev: MessageEvent) => {
+      if (ev.data?.type === 'omnitool-open-link' && typeof ev.data.href === 'string' && activeProject) {
+        const res = await window.omniTool.openDocLink({
+          projectRoot: activeProject.rootPath,
+          href: ev.data.href
+        });
+        setStatusBanner(res.message);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [activeProject]);
+
   const handleSelectProject = async (projectId: string) => {
     await updateConfig({ activeProjectId: projectId });
     const nextDocs = await window.omniTool.readDocs(projectId);
     setDocs(nextDocs);
-    setEditingOverview(false);
     setEditingAgentsMd(false);
   };
 
@@ -667,11 +703,8 @@ export default function App() {
           {layoutMode !== 'chat' && (
             <main className="docs-pane">
               <nav className="tab-bar">
-                <button className={`tab-btn ${activeTab === 'overview' ? 'active' : ''}`} onClick={() => setActiveTab('overview')}>
-                  📄 {docs?.overviewLabel || 'Overview.md'}
-                </button>
                 <button className={`tab-btn ${activeTab === 'board' ? 'active' : ''}`} onClick={() => setActiveTab('board')}>
-                  🗂️ Workspace Board.html
+                  🗂️ Workspace Board
                 </button>
                 <button className={`tab-btn ${activeTab === 'thinking' ? 'active' : ''}`} onClick={() => setActiveTab('thinking')}>
                   ✦ Project Mind ({telemetry?.workers.length || 0})
@@ -734,112 +767,9 @@ export default function App() {
               </div>
 
               <div className="tab-content">
-                {/* TAB 1: OVERVIEW.MD */}
-                {activeTab === 'overview' && (
-                  <>
-                    <div className="grid-3" style={{ marginBottom: 14 }}>
-                      <div className="y2k-card" style={{ cursor: 'pointer' }} onClick={() => setActiveTab('thinking')}>
-                        <div className="y2k-card-header">
-                          <h3>Active Model Matrix</h3>
-                          <span className="vent-slits">||||||||</span>
-                        </div>
-                        <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 4 }}>
-                          {(telemetry?.modelTallies || []).map(m => `${m.totalCount}× ${m.modelLabel}`).join(' + ') ||
-                            'No active workers'}
-                        </div>
-                        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                          {telemetry?.totalTokPerSec ?? 0} tok/s combined • Click to inspect live CLI reasoning →
-                        </div>
-                      </div>
-
-                      <div className="y2k-card" style={{ cursor: 'pointer' }} onClick={() => setActiveTab('board')}>
-                        <div className="y2k-card-header">
-                          <h3>Workspace Board.html</h3>
-                          <span className="vent-slits">||||||||</span>
-                        </div>
-                        <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 4 }}>
-                          Mr. Mak-Style Visual Artifacts
-                        </div>
-                        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                          Reference images, architecture map &amp; pinned engineering notes →
-                        </div>
-                      </div>
-
-                      <div className="y2k-card" style={{ cursor: 'pointer' }} onClick={() => setActiveTab('quotas')}>
-                        <div className="y2k-card-header">
-                          <h3>5h / 7d Rate-Limit Headroom</h3>
-                          <span className="vent-slits">||||||||</span>
-                        </div>
-                        <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 4 }}>
-                          Claude {q?.claude.fiveHour.usedPercent ?? 0}% • Codex {q?.codex.fiveHour.usedPercent ?? 0}% •
-                          Agy {q?.antigravity.geminiFiveHour.usedPercent ?? 0}%
-                        </div>
-                        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                          Zero-API-cost local quota telemetry across all 3 ecosystems →
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="y2k-card">
-                      <div className="y2k-card-header">
-                        <h3>{docs?.overviewPath || 'docs/Overview.md'}</h3>
-                        <div style={{ display: 'flex', gap: 8 }}>
-                          {!editingOverview ? (
-                            <button
-                              className="mini-btn"
-                              onClick={() => {
-                                setOverviewDraft(docs?.overviewMarkdown || '');
-                                setEditingOverview(true);
-                              }}
-                            >
-                              Edit Overview.md
-                            </button>
-                          ) : (
-                            <>
-                              <button
-                                className="mini-btn"
-                                onClick={async () => {
-                                  if (!activeProject) return;
-                                  const next = await window.omniTool.saveDocFile({
-                                    projectId: activeProject.id,
-                                    target: 'overview',
-                                    content: overviewDraft
-                                  });
-                                  setDocs(next);
-                                  setEditingOverview(false);
-                                }}
-                              >
-                                Save to Disk
-                              </button>
-                              <button className="mini-btn" onClick={() => setEditingOverview(false)}>
-                                Cancel
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </div>
-
-                      {editingOverview ? (
-                        <textarea
-                          className="editor-textarea"
-                          value={overviewDraft}
-                          onChange={(e) => setOverviewDraft(e.target.value)}
-                        />
-                      ) : (
-                        <div
-                          className="md-body"
-                          dangerouslySetInnerHTML={{
-                            __html: renderMarkdownToHtml(docs?.overviewMarkdown || '# Select a project to begin')
-                          }}
-                        />
-                      )}
-                    </div>
-                  </>
-                )}
-
-                {/* TAB 2: WORKSPACE BOARD.HTML */}
+                {/* TAB 1: WORKSPACE BOARD.HTML (MAIN USER OVERVIEW) */}
                 {activeTab === 'board' && (
-                  <div className="y2k-card" style={{ height: 'calc(100vh - 235px)', display: 'flex', flexDirection: 'column' }}>
+                  <div className="y2k-card" style={{ height: 'calc(100vh - 215px)', display: 'flex', flexDirection: 'column', marginBottom: 0 }}>
                     <div className="y2k-card-header">
                       <h3>{docs?.workspaceBoardPath || 'docs/Workspace Board.html'}</h3>
                       <div style={{ display: 'flex', gap: 8 }}>
@@ -856,13 +786,13 @@ export default function App() {
                     <iframe
                       title="Workspace Board"
                       sandbox="allow-scripts"
-                      srcDoc={docs?.workspaceBoardHtml || ''}
+                      srcDoc={enhanceWorkspaceBoardHtml(docs?.workspaceBoardHtml || '', docs?.workspaceBoardPath)}
                       style={{
                         flex: 1,
                         width: '100%',
                         border: '1px solid var(--border-bevel)',
                         borderRadius: 8,
-                        background: '#0b121c'
+                        background: 'var(--bg-main)'
                       }}
                     />
                   </div>
@@ -1159,7 +1089,7 @@ export default function App() {
             <h2 style={{ marginBottom: 6 }}>Cross-Agent Handoff</h2>
             <p style={{ color: 'var(--text-secondary)', marginBottom: 14, fontSize: 12 }}>
               Saves a handoff brief in <code>.hub/handoffs/</code> referencing <code>AGENTS.md</code> and{' '}
-              <code>{docs?.overviewLabel || 'Overview.md'}</code>, then opens a fresh chat in your target agent rooted in{' '}
+              <code>docs/Workspace Board.html</code>, then opens a fresh chat in your target agent rooted in{' '}
               <code>{activeProject.rootPath}</code>.
             </p>
 
@@ -1259,8 +1189,8 @@ export default function App() {
                   onChange={(e) => setNewProjScaffold(e.target.checked)}
                 />
                 <span>
-                  Initialize missing <code>docs/Overview.md</code>, <code>docs/Workspace Board.html</code>,{' '}
-                  <code>AGENTS.md</code>, and <code>CLAUDE.md</code> (never overwrites existing files)
+                  Initialize missing <code>docs/Workspace Board.html</code>, <code>AGENTS.md</code>, and{' '}
+                  <code>CLAUDE.md</code> (never overwrites existing files)
                 </span>
               </label>
             </div>

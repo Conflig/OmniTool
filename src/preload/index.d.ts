@@ -47,6 +47,7 @@ export interface OmniToolBridge {
   onDockStatus: (cb: (status: DockStatus) => void) => () => void;
   refreshQuotas: () => Promise<TelemetrySnapshot>;
   openPathInExplorer: (targetPath: string) => Promise<void>;
+  openDocLink: (payload: { projectRoot: string; href: string }) => Promise<{ ok: boolean; message: string }>;
   onTelemetry: (cb: (snap: TelemetrySnapshot) => void) => () => void;
 }
 

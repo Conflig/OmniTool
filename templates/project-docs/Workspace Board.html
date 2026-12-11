@@ -6,125 +6,152 @@
   <title>{{PROJECT_NAME}} — Workspace Board</title>
   <style>
     :root {
-      --bg: #0c131d;
-      --card: #131d2b;
-      --card-2: #182536;
-      --border: #2c435d;
-      --cyan: #36e8ff;
-      --amber: #ffad42;
-      --emerald: #26e3a6;
-      --text: #ecf4ff;
-      --muted: #93abc6;
+      --bg: #0b0b0c;
+      --surface: #121215;
+      --surface-2: #18181c;
+      --border: #232329;
+      --border-hover: #3b3b45;
+      --text: #ececef;
+      --muted: #8e8e96;
+      --dim: #63636b;
+      --accent: #e4e4e7;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-      background: radial-gradient(circle at top right, #16263a 0%, var(--bg) 60%);
+      font-family: 'Segoe UI', Inter, system-ui, -apple-system, sans-serif;
+      background: var(--bg);
       color: var(--text);
-      padding: 20px;
-      line-height: 1.5;
+      padding: 22px 24px;
+      line-height: 1.55;
+      font-size: 13px;
     }
     header {
       display: flex;
       justify-content: space-between;
-      align-items: center;
+      align-items: flex-start;
+      gap: 12px;
       border-bottom: 1px solid var(--border);
       padding-bottom: 14px;
       margin-bottom: 18px;
     }
-    h1 { font-size: 20px; letter-spacing: 0.4px; }
+    h1 { font-size: 19px; font-weight: 600; letter-spacing: -0.2px; }
+    .subtitle { font-size: 12px; color: var(--muted); margin-top: 3px; }
     .badge {
       font-size: 11px;
-      padding: 3px 10px;
-      border-radius: 999px;
-      background: rgba(54, 232, 255, 0.14);
-      border: 1px solid rgba(54, 232, 255, 0.45);
-      color: var(--cyan);
-      font-weight: 600;
+      font-family: Consolas, monospace;
+      padding: 3px 9px;
+      border-radius: 6px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      white-space: nowrap;
     }
     .grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-      gap: 16px;
-      margin-bottom: 18px;
+      gap: 14px;
+      margin-bottom: 14px;
     }
     .card {
-      background: linear-gradient(180deg, var(--card-2) 0%, var(--card) 100%);
+      background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 16px;
-      box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 6px 18px rgba(0,0,0,0.32);
     }
     .card h2 {
       font-size: 13px;
-      text-transform: uppercase;
-      letter-spacing: 0.9px;
-      color: var(--cyan);
+      font-weight: 600;
+      color: var(--text);
       margin-bottom: 10px;
     }
-    .module {
-      background: rgba(9, 15, 24, 0.65);
-      border: 1px solid rgba(84, 125, 168, 0.35);
-      border-radius: 7px;
-      padding: 10px 12px;
+    .link-item {
+      display: block;
+      text-decoration: none;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 12px;
       margin-bottom: 8px;
+      color: inherit;
+      transition: border-color 0.12s ease, background 0.12s ease;
     }
-    .module strong { font-family: Consolas, monospace; font-size: 13px; color: #fff; }
-    .module p { font-size: 12px; color: var(--muted); margin-top: 3px; }
-    ul { padding-left: 18px; color: var(--muted); font-size: 13px; }
+    .link-item:last-child { margin-bottom: 0; }
+    .link-item:hover {
+      border-color: var(--border-hover);
+      background: #1e1e23;
+    }
+    .link-item strong {
+      font-family: Consolas, monospace;
+      font-size: 12.5px;
+      color: var(--accent);
+      display: block;
+    }
+    .link-item span {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    ul { padding-left: 18px; color: var(--muted); font-size: 12.5px; }
     li { margin-bottom: 6px; }
+    code {
+      font-family: Consolas, monospace;
+      background: var(--surface-2);
+      color: #d4d4d8;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 11.5px;
+    }
     .gallery {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
       gap: 10px;
     }
     .thumb {
-      background: #0a1018;
+      background: var(--surface-2);
       border: 1px dashed var(--border);
       border-radius: 8px;
-      padding: 16px 12px;
+      padding: 18px 12px;
       text-align: center;
       font-size: 12px;
-      color: var(--muted);
+      color: var(--dim);
     }
   </style>
 </head>
 <body>
   <header>
     <div>
-      <h1>{{PROJECT_NAME}} — Visual Workspace Board</h1>
-      <p style="font-size:12px;color:var(--muted);">Editable HTML documentation artifact shared across Claude, Codex &amp; Antigravity</p>
+      <h1>{{PROJECT_NAME}}</h1>
+      <p class="subtitle">Project overview &amp; visual hub — click any linked file below to open it, or ask any agent to add docs, links &amp; diagrams here.</p>
     </div>
     <span class="badge">docs/Workspace Board.html</span>
   </header>
 
   <div class="grid">
     <section class="card">
-      <h2>Code Architecture Map</h2>
-      <div class="module">
-        <strong>src/core/</strong>
-        <p>Primary domain logic and state orchestration. Ask any agent to map real modules here.</p>
-      </div>
-      <div class="module">
-        <strong>src/api/</strong>
-        <p>External interfaces, persistence adapters, and service contracts.</p>
-      </div>
+      <h2>Project Map &amp; Key Links</h2>
+      <a class="link-item" href="../AGENTS.md">
+        <strong>AGENTS.md</strong>
+        <span>Shared project rules auto-loaded by Claude, Codex &amp; Antigravity</span>
+      </a>
+      <a class="link-item" href="./">
+        <strong>docs/</strong>
+        <span>Project documentation folder &amp; visual assets</span>
+      </a>
     </section>
 
     <section class="card">
-      <h2>Pinned Engineering Notes &amp; Invariants</h2>
+      <h2>Pinned Notes &amp; Decisions</h2>
       <ul>
-        <li>Drop reference images into <code>docs/assets/</code> and ask any agent to embed them below.</li>
-        <li>Record tricky invariants, benchmark baselines, and reusable prompts here.</li>
+        <li>Tell Claude, Codex, or Antigravity <code>add this to the project docs</code> and they will update this page automatically.</li>
+        <li>Link real project files and scripts here instead of copying their contents.</li>
       </ul>
     </section>
   </div>
 
   <section class="card">
-    <h2>Reference Images &amp; Diagrams</h2>
+    <h2>Diagrams &amp; Reference Assets</h2>
     <div class="gallery">
-      <div class="thumb">Place screenshots or SVGs in <code>docs/assets/</code> and link them here</div>
-      <div class="thumb">Architecture Flow Diagram Slot</div>
+      <div class="thumb">Drop images or SVGs into <code>docs/assets/</code> and link them here</div>
+      <div class="thumb">Ask any agent to add an architecture diagram card</div>
     </div>
   </section>
 </body>

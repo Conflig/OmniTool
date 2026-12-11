@@ -280,6 +280,39 @@ function registerIpcHandlers(): void {
       await shell.openPath(targetPath);
     }
   });
+
+  ipcMain.handle(
+    'hub:shell:openDocLink',
+    async (_e, payload: { projectRoot: string; href: string }) => {
+      const href = (payload?.href || '').trim();
+      if (!href) return { ok: false, message: 'Empty link' };
+      if (/^https?:\/\//i.test(href)) {
+        await shell.openExternal(href);
+        return { ok: true, message: `Opened ${href}` };
+      }
+
+      let cleanHref = href.split('#')[0].split('?')[0];
+      try {
+        cleanHref = decodeURIComponent(cleanHref);
+      } catch {}
+      if (cleanHref.startsWith('file:///')) {
+        cleanHref = cleanHref.replace(/^file:\/\/\//, '');
+      }
+
+      const docsDir = path.join(payload.projectRoot, 'docs');
+      const candidates = path.isAbsolute(cleanHref)
+        ? [cleanHref]
+        : [path.resolve(docsDir, cleanHref), path.resolve(payload.projectRoot, cleanHref)];
+
+      for (const candidate of candidates) {
+        if (fs.existsSync(candidate)) {
+          await shell.openPath(candidate);
+          return { ok: true, message: `Opened ${candidate}` };
+        }
+      }
+      return { ok: false, message: `Linked file not found: ${cleanHref}` };
+    }
+  );
 }
 
 app.whenReady().then(async () => {

@@ -292,7 +292,7 @@ export function createSessionHandoffFile(
     '',
     `- **Project Root:** \`${project.rootPath}\``,
     `- **Rules File:** \`AGENTS.md\` (read first)`,
-    `- **Project Index:** \`${overview.label}\``,
+    `- **Main Visual Overview:** \`docs/Workspace Board.html\``,
     `- **From Agent:** ${info.sourceVendor.toUpperCase()} (${info.sourceModel || 'default'}) — "${info.sourceTitle}"`,
     `- **Target Agent:** ${info.targetVendor.toUpperCase()}`,
     `- **Created:** ${new Date().toISOString()}`,
@@ -314,9 +314,9 @@ export function createSessionHandoffFile(
   lines.push(
     '## Instructions for Receiving Agent',
     '',
-    `1. Read \`AGENTS.md\` and \`${overview.label}\` in \`${project.rootPath}\` first.`,
+    `1. Read \`AGENTS.md\` and \`docs/Workspace Board.html\` (plus \`${overview.label}\` if present) in \`${project.rootPath}\` first.`,
     '2. Inspect git status or recent files in the workspace to verify current state before editing.',
-    '3. Continue the task cleanly and record durable architectural decisions in repo docs (not private agent memory).'
+    '3. Continue the task cleanly and link any new docs, diagrams, or durable notes on `docs/Workspace Board.html`.'
   );
 
   fs.writeFileSync(handoffPath, lines.join('\n') + '\n', 'utf8');
@@ -340,11 +340,6 @@ export function scaffoldProjectDocsIfMissing(project: ProjectItem): void {
     fs.writeFileSync(destPath, content, 'utf8');
   };
 
-  // Only create docs/Overview.md if the project doesn't already have docs/README.md or README.md
-  const resolvedOverview = resolveProjectOverviewPath(project);
-  if (!fs.existsSync(resolvedOverview.fullPath)) {
-    applyTemplate('Overview.md', path.join(docsPath, 'Overview.md'));
-  }
   applyTemplate('Workspace Board.html', path.join(docsPath, 'Workspace Board.html'));
   applyTemplate('AGENTS.md', path.join(project.rootPath, 'AGENTS.md'));
   applyTemplate('CLAUDE.md', path.join(project.rootPath, 'CLAUDE.md'));
