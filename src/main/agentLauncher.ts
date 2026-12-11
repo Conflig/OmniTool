@@ -210,17 +210,17 @@ export class AgentLauncher {
         }
 
         let selectedViaUi = false;
-        let workspaceMatched = false;
+        let workspaceResult: { ok: boolean; detail: string } = { ok: false, detail: '' };
         if (dockStatus.attached && !req.sessionId) {
-          // 1. Try matching an existing workspace entry in Antigravity's UI if present
-          const folderName = req.projectPath ? path.basename(req.projectPath) : '';
-          if (folderName) {
-            workspaceMatched = await this.dockManager.selectChatByTitle(folderName);
-          }
-          // 2. Click "+ New Conversation" in Antigravity Desktop's sidebar to start a fresh chat
-          selectedViaUi = await this.dockManager.selectChatByTitle('New Conversation');
-          // 3. Antigravity Desktop currently has no folder deep-link URI; copy project path for fast Workspace -> Open Folder -> Ctrl+V (unless a handoff prompt is already on clipboard)
-          if (!workspaceMatched && !req.prompt && req.projectPath) {
+          // Automate Antigravity's New Conversation -> "No Project ⌄" picker -> select project or fill Open Folder dialog
+          const activeProj = config.projects.find(
+            (p) => p.rootPath.toLowerCase() === (req.projectPath || '').toLowerCase()
+          );
+          workspaceResult = await this.dockManager.setAntigravityProject(
+            req.projectPath,
+            activeProj?.name || path.basename(req.projectPath || '')
+          );
+          if (!workspaceResult.ok && !req.prompt && req.projectPath) {
             clipboard.writeText(req.projectPath);
           }
         } else if (
@@ -239,11 +239,9 @@ export class AgentLauncher {
           sessionId: req.sessionId,
           message: dockStatus.attached
             ? !req.sessionId
-              ? workspaceMatched
-                ? `Started new Antigravity chat in ${req.projectPath}`
-                : selectedViaUi
-                  ? `Started new Antigravity chat — path "${req.projectPath}" copied to clipboard (Antigravity requires Workspace → Open Folder → Ctrl+V for new folders)`
-                  : `Docked Antigravity Desktop — path "${req.projectPath}" copied to clipboard (Workspace → Open Folder → Ctrl+V)`
+              ? workspaceResult.ok
+                ? `Started new Antigravity chat with project set to ${path.basename(req.projectPath)} (${workspaceResult.detail})`
+                : `Opened Antigravity project menu — path "${req.projectPath}" copied to clipboard (${workspaceResult.detail})`
               : selectedViaUi
                 ? `Selected "${req.sessionTitle}" in docked Antigravity Desktop`
                 : req.sessionTitle

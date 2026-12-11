@@ -21,6 +21,7 @@ public class OmniToolWinDock {
   public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
   [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
   [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
@@ -302,6 +303,273 @@ public class OmniToolWinDock {
     }
   }
 
+  private static bool ClickElement(IntPtr targetWin, AutomationElement el) {
+    if (el == null) return false;
+    try {
+      object scrollObj;
+      if (el.TryGetCurrentPattern(ScrollItemPattern.Pattern, out scrollObj)) {
+        ((ScrollItemPattern)scrollObj).ScrollIntoView();
+        System.Threading.Thread.Sleep(50);
+      }
+    } catch {}
+
+    AutomationElement actionEl = el;
+    try {
+      TreeWalker walker = TreeWalker.ControlViewWalker;
+      AutomationElement cur = el;
+      for (int depth = 0; depth < 3 && cur != null; depth++) {
+        object pObj;
+        if (cur.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pObj) ||
+            cur.TryGetCurrentPattern(InvokePattern.Pattern, out pObj)) {
+          actionEl = cur;
+          break;
+        }
+        cur = walker.GetParent(cur);
+      }
+    } catch {}
+
+    try {
+      object selObj;
+      if (actionEl.TryGetCurrentPattern(SelectionItemPattern.Pattern, out selObj)) {
+        ((SelectionItemPattern)selObj).Select();
+        return true;
+      }
+    } catch {}
+
+    try {
+      object invObj;
+      if (actionEl.TryGetCurrentPattern(InvokePattern.Pattern, out invObj)) {
+        ((InvokePattern)invObj).Invoke();
+        return true;
+      }
+    } catch {}
+
+    try {
+      Rect rect = actionEl.Current.BoundingRectangle;
+      if (!rect.IsEmpty && rect.Width > 2 && rect.Height > 2) {
+        int cx = (int)(rect.Left + rect.Width / 2.0);
+        int cy = (int)(rect.Top + rect.Height / 2.0);
+        SetForegroundWindow(targetWin);
+        System.Threading.Thread.Sleep(40);
+        POINT prev;
+        bool hadPrev = GetCursorPos(out prev);
+        SetCursorPos(cx, cy);
+        mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, UIntPtr.Zero);
+        if (hadPrev) {
+          System.Threading.Thread.Sleep(25);
+          SetCursorPos(prev.X, prev.Y);
+        }
+        return true;
+      }
+    } catch {}
+    return false;
+  }
+
+  private static IntPtr FindFolderPickerDialog(uint ownerPid) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows(delegate(IntPtr h, IntPtr l) {
+      if (!IsWindowVisible(h)) return true;
+      var cls = new StringBuilder(64);
+      GetClassName(h, cls, 64);
+      if (cls.ToString() != "#32770") return true;
+      uint pid;
+      GetWindowThreadProcessId(h, out pid);
+      if (pid == ownerPid) {
+        found = h;
+        return false;
+      }
+      try {
+        string pname = Process.GetProcessById((int)pid).ProcessName.ToLowerInvariant();
+        if (pname == "antigravity") {
+          found = h;
+          return false;
+        }
+      } catch {}
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
+
+  private static string SetAntigravityProject(IntPtr target, string projectPath, string projectName) {
+    if (!IsWindow(target)) return "ERR\\tWINDOW_GONE";
+    string folderName = System.IO.Path.GetFileName((projectPath ?? "").TrimEnd('\\\\', '/'));
+    string normFolder = (folderName ?? "").ToLowerInvariant();
+    string normProj = (projectName ?? "").Trim().ToLowerInvariant();
+    string normPath = (projectPath ?? "").Trim().ToLowerInvariant();
+
+    try {
+      SetForegroundWindow(target);
+      System.Threading.Thread.Sleep(80);
+
+      // 1. Click "+ New Conversation" so the composer with "This Computer | No Project" is shown
+      SelectChatByTitle(target, "New Conversation");
+      System.Threading.Thread.Sleep(260);
+
+      AutomationElement root = AutomationElement.FromHandle(target);
+      if (root == null) return "ERR\\tNO_ROOT";
+
+      // 2. Find "This Computer" button and the adjacent Project dropdown button right next to it
+      AutomationElementCollection all = root.FindAll(TreeScope.Descendants, Condition.TrueCondition);
+      AutomationElement thisCompEl = null;
+      AutomationElement projectBtn = null;
+
+      int count = Math.Min(all.Count, 2500);
+      for (int i = 0; i < count; i++) {
+        try {
+          AutomationElement el = all[i];
+          string nm = (el.Current.Name ?? "").Trim();
+          if (nm.Equals("No Project", StringComparison.OrdinalIgnoreCase) ||
+              nm.StartsWith("No Project", StringComparison.OrdinalIgnoreCase)) {
+            projectBtn = el;
+          }
+          if (nm.StartsWith("This Computer", StringComparison.OrdinalIgnoreCase)) {
+            thisCompEl = el;
+          }
+        } catch {}
+      }
+
+      if (projectBtn == null && thisCompEl != null) {
+        try {
+          Rect tc = thisCompEl.Current.BoundingRectangle;
+          double bestDx = 9999;
+          for (int i = 0; i < count; i++) {
+            try {
+              AutomationElement el = all[i];
+              if (el == thisCompEl) continue;
+              ControlType ct = el.Current.ControlType;
+              if (ct != ControlType.Button && ct != ControlType.ComboBox && ct != ControlType.MenuItem && ct != ControlType.Text) continue;
+              string nm = (el.Current.Name ?? "").Trim();
+              if (string.IsNullOrEmpty(nm) || nm.StartsWith("This Computer", StringComparison.OrdinalIgnoreCase)) continue;
+              Rect br = el.Current.BoundingRectangle;
+              if (br.IsEmpty || br.Width < 20 || br.Height < 10 || br.Height > 60) continue;
+              double dy = Math.Abs((br.Top + br.Height / 2.0) - (tc.Top + tc.Height / 2.0));
+              double dx = br.Left - tc.Right;
+              if (dy <= 22 && dx >= -6 && dx < 280 && dx < bestDx) {
+                bestDx = dx;
+                projectBtn = el;
+              }
+            } catch {}
+          }
+        } catch {}
+      }
+
+      if (projectBtn == null) return "NOT_FOUND\\tNO_PROJECT_DROPDOWN";
+
+      // Check if the project picker is already set to this project/folder
+      try {
+        string curName = (projectBtn.Current.Name ?? "").Trim().ToLowerInvariant();
+        if ((!string.IsNullOrEmpty(normFolder) && curName.Contains(normFolder)) ||
+            (!string.IsNullOrEmpty(normProj) && curName.Contains(normProj))) {
+          return "OK\\tALREADY_SET";
+        }
+      } catch {}
+
+      // 3. Open the Project dropdown
+      if (!ClickElement(target, projectBtn)) return "ERR\\tCLICK_DROPDOWN_FAILED";
+      System.Threading.Thread.Sleep(280);
+
+      // 4. Search the opened menu for an existing project matching folderName / projectName / path
+      AutomationElementCollection afterAll = root.FindAll(TreeScope.Descendants, Condition.TrueCondition);
+      int afterCount = Math.Min(afterAll.Count, 2800);
+      AutomationElement existingMatch = null;
+      AutomationElement openFolderItem = null;
+
+      for (int i = 0; i < afterCount; i++) {
+        try {
+          AutomationElement el = afterAll[i];
+          if (el == projectBtn) continue;
+          string nm = (el.Current.Name ?? "").Trim();
+          if (string.IsNullOrEmpty(nm)) continue;
+          string lower = nm.ToLowerInvariant();
+          Rect br = el.Current.BoundingRectangle;
+          if (br.IsEmpty || br.Width < 10 || br.Height < 8) continue;
+
+          if ((!string.IsNullOrEmpty(normFolder) && (lower == normFolder || lower.Contains(normFolder))) ||
+              (!string.IsNullOrEmpty(normProj) && (lower == normProj || lower.Contains(normProj))) ||
+              (!string.IsNullOrEmpty(normPath) && lower.Contains(normPath))) {
+            // Prefer menu/list/button items in the popup (not the sidebar search)
+            ControlType ct = el.Current.ControlType;
+            if (ct == ControlType.MenuItem || ct == ControlType.ListItem || ct == ControlType.Button || ct == ControlType.Text) {
+              existingMatch = el;
+              if (lower == normFolder || lower == normProj) break;
+            }
+          }
+
+          if (openFolderItem == null && (
+              lower.Contains("open folder") ||
+              lower.Contains("add project") ||
+              lower.Contains("new project") ||
+              lower.Contains("open project") ||
+              lower.Contains("open local") ||
+              lower.Contains("browse") ||
+              lower.Contains("select folder"))) {
+            openFolderItem = el;
+          }
+        } catch {}
+      }
+
+      if (existingMatch != null) {
+        if (ClickElement(target, existingMatch)) {
+          return "OK\\tSELECTED_EXISTING";
+        }
+      }
+
+      // 5. Not in Antigravity's project list yet: click "Open Folder / Add Project" and fill the Windows Select Folder dialog
+      if (openFolderItem != null) {
+        ClickElement(target, openFolderItem);
+        uint agyPid;
+        GetWindowThreadProcessId(target, out agyPid);
+
+        IntPtr dlgHwnd = IntPtr.Zero;
+        for (int attempt = 0; attempt < 15; attempt++) {
+          System.Threading.Thread.Sleep(200);
+          dlgHwnd = FindFolderPickerDialog(agyPid);
+          if (dlgHwnd != IntPtr.Zero) break;
+        }
+
+        if (dlgHwnd != IntPtr.Zero) {
+          AutomationElement dlgRoot = AutomationElement.FromHandle(dlgHwnd);
+          if (dlgRoot != null) {
+            AutomationElementCollection dlgEls = dlgRoot.FindAll(TreeScope.Descendants, Condition.TrueCondition);
+            AutomationElement folderEdit = null;
+            AutomationElement selectBtn = null;
+
+            for (int i = 0; i < dlgEls.Count; i++) {
+              try {
+                AutomationElement el = dlgEls[i];
+                ControlType ct = el.Current.ControlType;
+                string aid = el.Current.AutomationId ?? "";
+                string nm = (el.Current.Name ?? "").Trim();
+                if (ct == ControlType.Edit && (aid == "1152" || nm.IndexOf("Folder", StringComparison.OrdinalIgnoreCase) >= 0)) {
+                  folderEdit = el;
+                }
+                if (ct == ControlType.Button && (aid == "1" || nm.Equals("Select Folder", StringComparison.OrdinalIgnoreCase))) {
+                  selectBtn = el;
+                }
+              } catch {}
+            }
+
+            if (folderEdit != null && selectBtn != null) {
+              object valObj;
+              if (folderEdit.TryGetCurrentPattern(ValuePattern.Pattern, out valObj)) {
+                ((ValuePattern)valObj).SetValue(projectPath);
+                System.Threading.Thread.Sleep(120);
+                ClickElement(dlgHwnd, selectBtn);
+                return "OK\\tOPENED_FOLDER";
+              }
+            }
+          }
+        }
+        return "PARTIAL\\tDIALOG_OPEN";
+      }
+
+      return "PARTIAL\\tDROPDOWN_OPEN";
+    } catch (Exception ex) {
+      return "ERR\\t" + ex.Message.Replace("\\r", " ").Replace("\\n", " ");
+    }
+  }
+
   public static void RunLoop() {
     Console.WriteLine("READY");
     Console.Out.Flush();
@@ -378,6 +646,11 @@ public class OmniToolWinDock {
           long targetVal = long.Parse(parts[1]);
           string title = parts[2];
           Console.WriteLine(SelectChatByTitle(new IntPtr(targetVal), title));
+        } else if (cmd == "SET_AGY_PROJECT" && parts.Length >= 4) {
+          long targetVal = long.Parse(parts[1]);
+          string projPath = parts[2];
+          string projName = parts[3];
+          Console.WriteLine(SetAntigravityProject(new IntPtr(targetVal), projPath, projName));
         } else if (cmd == "QUIT") {
           var copy = new List<long>(ownedWindows);
           foreach (long h in copy) ReleaseOwner(h, false);
@@ -701,6 +974,22 @@ export class DesktopDockManager {
       return res.startsWith('OK\t');
     } catch {
       return false;
+    }
+  }
+
+  public async setAntigravityProject(projectPath: string, projectName?: string): Promise<{ ok: boolean; detail: string }> {
+    if (process.platform !== 'win32' || !this.dockedHwnd) {
+      return { ok: false, detail: 'NOT_DOCKED' };
+    }
+    const cleanPath = (projectPath || '').replace(/[\t\r\n]+/g, '').trim();
+    const cleanName = (projectName || '').replace(/[\t\r\n]+/g, ' ').trim();
+    if (!cleanPath) return { ok: false, detail: 'EMPTY_PATH' };
+    try {
+      await new Promise((r) => setTimeout(r, 150));
+      const res = await this.sendCommand(`SET_AGY_PROJECT\t${this.dockedHwnd}\t${cleanPath}\t${cleanName}`);
+      return { ok: res.startsWith('OK\t'), detail: res };
+    } catch (err) {
+      return { ok: false, detail: err instanceof Error ? err.message : String(err) };
     }
   }
 
