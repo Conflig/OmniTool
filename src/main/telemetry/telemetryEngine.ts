@@ -29,17 +29,32 @@ export class TelemetryEngine {
       activePath
     );
 
+    const hiddenSet = new Set(config.hiddenSessionIds || []);
+    const customTitles = config.sessionTitles || {};
+
     let sessions: SessionSummary[] = [
       ...claudeRes.sessions,
       ...codexRes.sessions,
       ...agyRes.sessions
-    ].sort((a, b) => b.updatedAt - a.updatedAt);
+    ]
+      .filter((s) => !hiddenSet.has(`${s.vendor}:${s.id}`))
+      .map((s) => {
+        const custom = customTitles[`${s.vendor}:${s.id}`];
+        return custom ? { ...s, title: custom } : s;
+      })
+      .sort((a, b) => b.updatedAt - a.updatedAt);
 
     let workers: ActiveWorkerDetail[] = [
       ...claudeRes.workers,
       ...codexRes.workers,
       ...agyRes.workers
-    ].sort((a, b) => b.updatedAt - a.updatedAt);
+    ]
+      .filter((w) => !hiddenSet.has(`${w.vendor}:${w.id}`))
+      .map((w) => {
+        const custom = customTitles[`${w.vendor}:${w.id}`];
+        return custom ? { ...w, name: custom } : w;
+      })
+      .sort((a, b) => b.updatedAt - a.updatedAt);
 
     let isDemoData = false;
     if (config.demoTelemetry && workers.length === 0) {

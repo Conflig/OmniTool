@@ -1,5 +1,5 @@
 export type VendorId = 'claude' | 'codex' | 'antigravity';
-export type ThemeId = 'y2k-chrome' | 'dark-slate' | 'y2k-ice';
+export type ThemeId = 'antigravity' | 'steam' | 'y2k-chrome' | 'dark-slate' | 'y2k-ice';
 export type LaunchMode = 'deeplink' | 'embedded-rc' | 'cli';
 
 export interface AgentConfigEntry {
@@ -26,6 +26,8 @@ export interface HubConfig {
   agents: Record<VendorId, AgentConfigEntry>;
   projects: ProjectItem[];
   activeProjectId: string | null;
+  sessionTitles?: Record<string, string>;
+  hiddenSessionIds?: string[];
 }
 
 export interface DiscoveredEnvironment {
@@ -62,6 +64,7 @@ export interface SessionSummary {
   id: string;
   vendor: VendorId;
   title: string;
+  rawTitle?: string;
   cwd: string;
   model: string;
   status: 'working' | 'waiting' | 'idle';

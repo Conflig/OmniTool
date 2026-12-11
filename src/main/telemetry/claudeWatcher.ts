@@ -147,6 +147,7 @@ export function pollClaudeTelemetry(claudeDataDir: string | null, activeProjectP
       let modelId = 'claude-opus-5-5';
       let effort = 'high';
       let aiTitle = '';
+      let firstUserPrompt = '';
       let thinkingText = '';
       let currentTool = 'Ready';
       let lastRequestStartMs = 0;
@@ -164,6 +165,14 @@ export function pollClaudeTelemetry(claudeDataDir: string | null, activeProjectP
       for (const rec of lines) {
         if (rec.type === 'ai-title' && rec.aiTitle) {
           aiTitle = rec.aiTitle;
+        } else if (rec.type === 'user' && !firstUserPrompt && rec.message?.content) {
+          const c = rec.message.content;
+          if (typeof c === 'string' && c.trim() && !c.trim().startsWith('<')) {
+            firstUserPrompt = c.trim().replace(/\s+/g, ' ').slice(0, 64);
+          } else if (Array.isArray(c)) {
+            const tb = c.find((b: any) => b?.type === 'text' && typeof b.text === 'string' && b.text.trim() && !b.text.trim().startsWith('<'));
+            if (tb) firstUserPrompt = tb.text.trim().replace(/\s+/g, ' ').slice(0, 64);
+          }
         } else if (rec.type === 'api-request') {
           lastRequestStartMs = Date.parse(rec.timestamp) || lastRequestStartMs;
           if (rec.params?.model) modelId = rec.params.model;
@@ -218,13 +227,14 @@ export function pollClaudeTelemetry(claudeDataDir: string | null, activeProjectP
 
       const liveInfo = liveSessionMap.get(sessionId);
       const status: 'working' | 'waiting' | 'idle' = liveInfo ? liveInfo.status : 'idle';
-      const title = liveInfo?.name || aiTitle || `Claude Session ${sessionId.slice(0, 8)}`;
+      const title = (liveInfo?.name || aiTitle || firstUserPrompt || 'Claude Chat').trim();
       const modelLabel = formatClaudeModelLabel(modelId);
 
       sessions.push({
         id: sessionId,
         vendor: 'claude',
         title,
+        rawTitle: liveInfo?.name || aiTitle || '',
         cwd: recordCwd,
         model: modelLabel,
         status,

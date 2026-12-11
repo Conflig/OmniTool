@@ -39,6 +39,8 @@ export default function App() {
     message: 'Select Claude, Codex, or Antigravity to dock its installed desktop app here.'
   });
   const [selectedSessionKey, setSelectedSessionKey] = useState<string | null>(null);
+  const [renamingKey, setRenamingKey] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
   const embedSlotRef = useRef<HTMLDivElement | null>(null);
 
   // Modals (note: docked desktop app parks behind OmniTool while any modal is open)
@@ -163,6 +165,41 @@ export default function App() {
     setStatusBanner(status.message);
   };
 
+  const handleStartRename = (vendor: VendorId, sessionId: string, currentTitle: string) => {
+    setRenamingKey(`${vendor}:${sessionId}`);
+    setRenameDraft(currentTitle);
+  };
+
+  const handleCommitRename = async (vendor: VendorId, sessionId: string) => {
+    const key = `${vendor}:${sessionId}`;
+    const trimmed = renameDraft.trim();
+    setRenamingKey(null);
+    if (!config) return;
+    const nextTitles = { ...(config.sessionTitles || {}) };
+    if (trimmed) {
+      nextTitles[key] = trimmed;
+    } else {
+      delete nextTitles[key];
+    }
+    await updateConfig({ sessionTitles: nextTitles });
+    setStatusBanner(trimmed ? `Renamed chat to "${trimmed}"` : 'Reset chat title');
+  };
+
+  const handleRemoveChat = async (vendor: VendorId, sessionId: string, title: string) => {
+    if (!config) return;
+    const key = `${vendor}:${sessionId}`;
+    const current = new Set(config.hiddenSessionIds || []);
+    current.add(key);
+    await updateConfig({ hiddenSessionIds: Array.from(current) });
+    setStatusBanner(`Removed "${title}" from sidebar (click Restore in sidebar footer to undo)`);
+  };
+
+  const handleRestoreHiddenChats = async () => {
+    if (!config) return;
+    await updateConfig({ hiddenSessionIds: [] });
+    setStatusBanner('Restored all hidden chats');
+  };
+
   const handleUndockAndClose = async (closePane: boolean) => {
     const status = await window.omniTool.undockDesktopApp(true);
     setDockStatus(status);
@@ -223,12 +260,14 @@ export default function App() {
         </div>
 
         <div className="skin-pills">
-          <span>Visual Skin:</span>
+          <span>Theme:</span>
           {(
             [
-              ['y2k-chrome', 'Y2K Cyber Chrome'],
-              ['dark-slate', 'Modern Dark Slate'],
-              ['y2k-ice', 'Y2K Ice Titanium']
+              ['antigravity', 'Antigravity'],
+              ['steam', 'Steam'],
+              ['y2k-chrome', 'Y2K Chrome'],
+              ['dark-slate', 'Dark Slate'],
+              ['y2k-ice', 'Y2K Ice']
             ] as Array<[ThemeId, string]>
           ).map(([id, label]) => (
             <button
@@ -391,16 +430,59 @@ export default function App() {
             )}
             {filteredSessions.map((s) => {
               const cardKey = `${s.vendor}-${s.id}`;
+              const storageKey = `${s.vendor}:${s.id}`;
+              const isRenaming = renamingKey === storageKey;
+              const matchTitle = s.rawTitle || s.title;
               return (
                 <div
                   key={cardKey}
                   className={`session-card clickable ${selectedSessionKey === cardKey ? 'selected' : ''}`}
-                  onClick={() => handleLaunch(s.vendor, s.id, false, s.title)}
+                  onClick={() => {
+                    if (!isRenaming) handleLaunch(s.vendor, s.id, false, matchTitle);
+                  }}
                   title={`Open & dock "${s.title}" in ${s.vendor} desktop app`}
                 >
                   <div className="session-card-title">
-                    <span>{s.title}</span>
-                    <span style={{ color: s.status === 'working' ? '#26e3a6' : 'var(--text-muted)' }}>●</span>
+                    {isRenaming ? (
+                      <input
+                        className="rename-input"
+                        autoFocus
+                        value={renameDraft}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        onBlur={() => handleCommitRename(s.vendor, s.id)}
+                        onKeyDown={(e) => {
+                          e.stopPropagation();
+                          if (e.key === 'Enter') handleCommitRename(s.vendor, s.id);
+                          if (e.key === 'Escape') setRenamingKey(null);
+                        }}
+                      />
+                    ) : (
+                      <span>{s.title}</span>
+                    )}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
+                      <button
+                        className="icon-mini-btn"
+                        title="Rename chat"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleStartRename(s.vendor, s.id, s.title);
+                        }}
+                      >
+                        ✎
+                      </button>
+                      <button
+                        className="icon-mini-btn danger"
+                        title="Remove chat from sidebar"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRemoveChat(s.vendor, s.id, s.title);
+                        }}
+                      >
+                        ✕
+                      </button>
+                      <span style={{ color: s.status === 'working' ? '#26e3a6' : 'var(--text-muted)', marginLeft: 2 }}>●</span>
+                    </div>
                   </div>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                     <span className={`vendor-tag ${s.vendor}`}>{s.vendor}</span>
@@ -420,7 +502,7 @@ export default function App() {
                           className="mini-btn"
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleLaunch('codex', s.id, true, s.title);
+                            handleLaunch('codex', s.id, true, matchTitle);
                           }}
                           title="Open Codex Desktop directly in Last-Turn Diff Review mode"
                         >
@@ -431,7 +513,7 @@ export default function App() {
                         className="mini-btn"
                         onClick={(e) => {
                           e.stopPropagation();
-                          handleLaunch(s.vendor, s.id, false, s.title);
+                          handleLaunch(s.vendor, s.id, false, matchTitle);
                         }}
                       >
                         Open &amp; Dock ◫
@@ -448,7 +530,13 @@ export default function App() {
               ● Global Skills:{' '}
               {env?.globalSkillsLinked.claudeLinked && env?.globalSkillsLinked.agentsLinked ? 'Linked' : 'Setup Ready'}
             </span>
-            <span>● Zero-PTY Native</span>
+            {(config.hiddenSessionIds?.length || 0) > 0 ? (
+              <button className="restore-hidden-btn" onClick={handleRestoreHiddenChats}>
+                Restore {config.hiddenSessionIds!.length} hidden
+              </button>
+            ) : (
+              <span>● Desktop Dock</span>
+            )}
           </div>
         </aside>
 

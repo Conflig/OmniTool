@@ -1,4 +1,174 @@
-/* Self-contained Y2K Cyber Chrome, Modern Dark Slate, and Y2K Ice Titanium themes */
+/* Self-contained Antigravity, Steam, Y2K Cyber Chrome, Modern Dark Slate, and Y2K Ice Titanium themes */
+
+[data-theme="antigravity"] {
+  --bg-app: #0d0f14;
+  --bg-deck: #13161d;
+  --deck-text: #e8ecf4;
+  --deck-border: #232836;
+  --bg-lcd: #10131a;
+  --bg-sidebar: #11141b;
+  --bg-main: #0d0f14;
+  --bg-card: #161a23;
+  --bg-card-inner: #10131a;
+  --border-bevel: #252b3b;
+  --border-glow: #8ab4f8;
+  --text-primary: #eceff6;
+  --text-secondary: #9aa4b8;
+  --text-muted: #697387;
+  --accent-cyan: #8ab4f8;
+  --accent-claude: #f4a261;
+  --accent-codex: #34d399;
+  --accent-agy: #c58af9;
+  --danger: #f87171;
+  --shadow-panel: 0 2px 10px rgba(0, 0, 0, 0.28);
+}
+
+[data-theme="antigravity"] .hub-subbar {
+  background: #0b0d12;
+  border-bottom-color: #1e2330;
+  color: #8f9bb0;
+}
+
+[data-theme="antigravity"] .skin-pill {
+  background: #171b24;
+  border-color: #262c3b;
+  color: #9ba5b9;
+}
+
+[data-theme="antigravity"] .skin-pill.active {
+  background: rgba(138, 180, 248, 0.16);
+  border-color: #8ab4f8;
+  color: #e8f1ff;
+  box-shadow: none;
+}
+
+[data-theme="antigravity"] .brand-badge {
+  background: #1b202c;
+  border: 1px solid #2c3448;
+  color: #e8ecf4;
+  box-shadow: none;
+}
+
+[data-theme="antigravity"] .deck-btn,
+[data-theme="antigravity"] .project-select {
+  background: #181c26;
+  color: #e8ecf4;
+  border: 1px solid #2a3142;
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+[data-theme="antigravity"] .gel-btn {
+  border-radius: 8px;
+  box-shadow: none;
+  background: #1a1f2b;
+  border: 1px solid #2e364a;
+  color: #eef2fa;
+}
+
+[data-theme="antigravity"] .gel-btn.gel-claude { border-color: rgba(244, 162, 97, 0.45); color: #ffd4b0; }
+[data-theme="antigravity"] .gel-btn.gel-codex { border-color: rgba(52, 211, 153, 0.45); color: #b9f6df; }
+[data-theme="antigravity"] .gel-btn.gel-agy { border-color: rgba(197, 138, 249, 0.55); background: rgba(138, 180, 248, 0.12); color: #e5d4ff; }
+
+[data-theme="antigravity"] .mini-btn {
+  background: #1a1f2b;
+  border-color: #2c3345;
+  color: #d6deed;
+  border-radius: 6px;
+}
+
+[data-theme="antigravity"] .session-card {
+  border-radius: 10px;
+}
+
+[data-theme="steam"] {
+  --bg-app: #1b2838;
+  --bg-deck: linear-gradient(180deg, #171a21 0%, #1d2633 100%);
+  --deck-text: #c7d5e0;
+  --deck-border: #2a475e;
+  --bg-lcd: linear-gradient(180deg, #101822 0%, #16202d 100%);
+  --bg-sidebar: linear-gradient(180deg, #1b2838 0%, #141e2b 100%);
+  --bg-main: linear-gradient(180deg, #1b2838 0%, #16202d 100%);
+  --bg-card: linear-gradient(180deg, #24364a 0%, #1d2c3d 100%);
+  --bg-card-inner: #131c27;
+  --border-bevel: #2f4b66;
+  --border-glow: #66c0f4;
+  --text-primary: #edf4fa;
+  --text-secondary: #acbccc;
+  --text-muted: #768fa6;
+  --accent-cyan: #66c0f4;
+  --accent-claude: #e6a23c;
+  --accent-codex: #8bc53f;
+  --accent-agy: #66c0f4;
+  --danger: #d9534f;
+  --shadow-panel: 0 3px 10px rgba(0, 0, 0, 0.38);
+}
+
+[data-theme="steam"] .hub-subbar {
+  background: #171a21;
+  border-bottom-color: #2a3f54;
+  color: #b8b6b4;
+}
+
+[data-theme="steam"] .skin-pill {
+  background: #232d3a;
+  border-color: #364b63;
+  color: #b8c6d4;
+  border-radius: 3px;
+}
+
+[data-theme="steam"] .skin-pill.active {
+  background: linear-gradient(90deg, #2e7fb8 0%, #1f5c8a 100%);
+  border-color: #66c0f4;
+  color: #ffffff;
+  box-shadow: none;
+}
+
+[data-theme="steam"] .brand-badge {
+  background: #10141a;
+  border: 1px solid #355470;
+  border-radius: 3px;
+  color: #66c0f4;
+}
+
+[data-theme="steam"] .deck-btn,
+[data-theme="steam"] .project-select {
+  background: #26384d;
+  color: #e4eef7;
+  border: 1px solid #3c5c7a;
+  border-radius: 3px;
+  box-shadow: none;
+}
+
+[data-theme="steam"] .gel-btn {
+  border-radius: 3px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+[data-theme="steam"] .gel-btn.gel-codex,
+[data-theme="steam"] .gel-btn.gel-agy {
+  background: linear-gradient(90deg, #75b022 0%, #588a1b 100%);
+  border: 1px solid #96d13f;
+  color: #f3ffe2;
+}
+
+[data-theme="steam"] .gel-btn.gel-claude {
+  background: linear-gradient(90deg, #3c8ac2 0%, #24608c 100%);
+  border: 1px solid #66c0f4;
+  color: #eef8ff;
+}
+
+[data-theme="steam"] .session-card,
+[data-theme="steam"] .y2k-card,
+[data-theme="steam"] .mini-btn {
+  border-radius: 3px;
+}
+
+[data-theme="steam"] .mini-btn {
+  background: linear-gradient(180deg, #2d4660 0%, #213449 100%);
+  border-color: #3d5d7c;
+  color: #d8e8f5;
+}
 
 :root,
 [data-theme="y2k-chrome"] {
@@ -491,6 +661,50 @@ button, select, input, textarea {
   border-color: var(--accent-cyan);
   color: var(--accent-cyan);
   font-weight: 700;
+}
+
+.icon-mini-btn {
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 11px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.icon-mini-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--border-bevel);
+  background: var(--bg-card-inner);
+}
+
+.icon-mini-btn.danger:hover {
+  color: var(--danger);
+  border-color: rgba(255, 92, 119, 0.5);
+}
+
+.rename-input {
+  width: 100%;
+  background: var(--bg-card-inner);
+  color: var(--text-primary);
+  border: 1px solid var(--accent-cyan);
+  border-radius: 4px;
+  padding: 3px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  outline: none;
+}
+
+.restore-hidden-btn {
+  background: none;
+  border: none;
+  color: var(--accent-cyan);
+  font-size: 11px;
+  cursor: pointer;
+  text-decoration: underline;
+  padding: 0;
 }
 
 .sidebar-footer {

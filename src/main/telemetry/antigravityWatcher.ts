@@ -131,7 +131,7 @@ export function pollAntigravityTelemetry(
     try {
       sumDb = new DatabaseSync(summariesDbPath, { readOnly: true });
       const rows = sumDb.prepare(
-        `SELECT conversation_id, title, workspace_uris, status, not_fully_idle, last_modified_time
+        `SELECT conversation_id, title, preview, workspace_uris, status, not_fully_idle, last_modified_time
          FROM conversation_summaries
          ORDER BY last_modified_time DESC LIMIT 40`
       ).all() as Array<Record<string, any>>;
@@ -214,17 +214,21 @@ export function pollAntigravityTelemetry(
         const activeNow = isBusy || stepRunning;
         const status: 'working' | 'waiting' | 'idle' = activeNow ? 'working' : 'idle';
         const rawTitle = String(row.title || '').trim();
+        const previewSnippet = String(row.preview || '').trim().replace(/\s+/g, ' ').slice(0, 64);
         const existingSession = sessionsMap.get(convId);
+        const bestRawTitle = rawTitle || existingSession?.rawTitle || '';
         const title =
-          rawTitle ||
-          (existingSession && !existingSession.title.startsWith('Antigravity ') ? existingSession.title : '') ||
-          `Antigravity ${convId.slice(0, 8)}`;
+          bestRawTitle ||
+          (existingSession && existingSession.title !== 'Antigravity Chat' ? existingSession.title : '') ||
+          previewSnippet ||
+          'Antigravity Chat';
 
-        if (!existingSession || updatedMs > existingSession.updatedAt || (rawTitle && existingSession.title.startsWith('Antigravity '))) {
+        if (!existingSession || updatedMs > existingSession.updatedAt || (rawTitle && !existingSession.rawTitle)) {
           sessionsMap.set(convId, {
             id: convId,
             vendor: 'antigravity',
             title,
+            rawTitle: bestRawTitle,
             cwd: matchedCwd,
             model: modelLabel,
             status: activeNow || existingSession?.status === 'working' ? 'working' : status,

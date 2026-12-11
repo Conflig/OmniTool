@@ -126,6 +126,7 @@ export function pollCodexTelemetry(codexDataDir: string | null, activeProjectPat
       let modelId = String(row.model || 'codex');
       let effort = 'high';
       let reasoningText = '';
+      let firstUserPrompt = '';
       let contextWindow = 258400;
       let totalIn = 0;
       let totalOut = 0;
@@ -159,6 +160,9 @@ export function pollCodexTelemetry(codexDataDir: string | null, activeProjectPat
           }
         } else if (rec.type === 'event_msg' && rec.payload) {
           const p = rec.payload;
+          if (!firstUserPrompt && p.type === 'user_message' && typeof p.message === 'string' && p.message.trim()) {
+            firstUserPrompt = p.message.trim().replace(/\s+/g, ' ').slice(0, 64);
+          }
           if (p.type === 'task_started') taskActiveFromEvents = true;
           if (p.type === 'task_complete' || p.type === 'turn_aborted') taskActiveFromEvents = false;
           if (p.type === 'thread_settings_applied' && p.thread_settings) {
@@ -236,7 +240,8 @@ export function pollCodexTelemetry(codexDataDir: string | null, activeProjectPat
 
       const isWorking = inProgressTurnThreads.has(threadId) || taskActiveFromEvents;
       const status: 'working' | 'waiting' | 'idle' = isWorking ? 'working' : 'idle';
-      const title = String(row.title || row.name || `Codex Thread ${threadId.slice(0, 8)}`);
+      const rawTitle = String(row.title || row.name || '').trim();
+      const title = rawTitle || firstUserPrompt || 'Codex Chat';
       const activity = recentThreadActivity.get(threadId) || (isWorking ? 'Executing turn...' : 'Idle');
       const modelLabel = formatCodexModelLabel(modelId);
 
@@ -244,6 +249,7 @@ export function pollCodexTelemetry(codexDataDir: string | null, activeProjectPat
         id: threadId,
         vendor: 'codex',
         title,
+        rawTitle,
         cwd,
         model: modelLabel,
         status,
