@@ -1,0 +1,50 @@
+import type {
+  DiscoveredEnvironment,
+  EmbedBoundsPayload,
+  HubConfig,
+  LaunchRequest,
+  LaunchResult,
+  ProjectDocsPayload,
+  TelemetrySnapshot
+} from '../shared/types';
+
+export interface OmniToolBridge {
+  init: () => Promise<{
+    config: HubConfig;
+    isFirstRun: boolean;
+    configPath: string;
+    environment: DiscoveredEnvironment;
+    telemetry: TelemetrySnapshot;
+  }>;
+  discoverEnvironment: () => Promise<DiscoveredEnvironment>;
+  saveConfig: (cfg: HubConfig) => Promise<{ config: HubConfig; configPath: string; telemetry: TelemetrySnapshot }>;
+  pickFolder: (title?: string) => Promise<string | null>;
+  pickFile: (title?: string) => Promise<string | null>;
+  addProject: (payload: { name: string; rootPath: string; scaffoldDocs: boolean }) => Promise<{
+    config: HubConfig;
+    docs: ProjectDocsPayload;
+    telemetry: TelemetrySnapshot;
+  }>;
+  scaffoldProjectDocs: (projectId: string) => Promise<ProjectDocsPayload | null>;
+  readDocs: (projectId: string) => Promise<ProjectDocsPayload | null>;
+  saveDocFile: (payload: {
+    projectId: string;
+    target: 'overview' | 'agents' | 'board';
+    content: string;
+  }) => Promise<ProjectDocsPayload>;
+  linkGlobalSkills: (dir: string) => Promise<{ ok: boolean; details: string[] }>;
+  launchAgent: (req: LaunchRequest) => Promise<LaunchResult>;
+  setEmbedBounds: (bounds: EmbedBoundsPayload) => Promise<void>;
+  loadEmbedUrl: (url: string) => Promise<{ url: string }>;
+  reloadEmbed: () => Promise<void>;
+  openEmbedExternal: () => Promise<void>;
+  refreshQuotas: () => Promise<TelemetrySnapshot>;
+  openPathInExplorer: (targetPath: string) => Promise<void>;
+  onTelemetry: (cb: (snap: TelemetrySnapshot) => void) => () => void;
+}
+
+declare global {
+  interface Window {
+    omniTool: OmniToolBridge;
+  }
+}

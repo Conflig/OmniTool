@@ -1,0 +1,1083 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  DiscoveredEnvironment,
+  HubConfig,
+  ProjectDocsPayload,
+  TelemetrySnapshot,
+  ThemeId,
+  VendorId
+} from '@shared/types';
+import { renderMarkdownToHtml } from './utils/markdown';
+
+type ActiveTab = 'overview' | 'board' | 'thinking' | 'quotas' | 'agents';
+type LayoutMode = 'workspace' | 'split' | 'chat';
+
+export default function App() {
+  const [config, setConfig] = useState<HubConfig | null>(null);
+  const [env, setEnv] = useState<DiscoveredEnvironment | null>(null);
+  const [telemetry, setTelemetry] = useState<TelemetrySnapshot | null>(null);
+  const [docs, setDocs] = useState<ProjectDocsPayload | null>(null);
+
+  const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
+  const [layoutMode, setLayoutMode] = useState<LayoutMode>('workspace');
+  const [vendorFilter, setVendorFilter] = useState<'all' | VendorId>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusBanner, setStatusBanner] = useState<string>('');
+
+  // Editors
+  const [editingOverview, setEditingOverview] = useState(false);
+  const [overviewDraft, setOverviewDraft] = useState('');
+  const [editingAgentsMd, setEditingAgentsMd] = useState(false);
+  const [agentsMdDraft, setAgentsMdDraft] = useState('');
+
+  // Embedded WebContentsView URL
+  const [embedUrl, setEmbedUrl] = useState('https://antigravity.google.com');
+  const embedSlotRef = useRef<HTMLDivElement | null>(null);
+
+  // Modals (note: native WebContentsView hides automatically while any modal is open)
+  const [showSetupModal, setShowSetupModal] = useState(false);
+  const [showNewProjectModal, setShowNewProjectModal] = useState(false);
+  const [newProjName, setNewProjName] = useState('');
+  const [newProjPath, setNewProjPath] = useState('');
+  const [newProjScaffold, setNewProjScaffold] = useState(true);
+
+  const anyModalOpen = showSetupModal || showNewProjectModal;
+
+  useEffect(() => {
+    window.omniTool.init().then((res) => {
+      setConfig(res.config);
+      setEnv(res.environment);
+      setTelemetry(res.telemetry);
+      if (res.isFirstRun || res.config.projects.length === 0) {
+        setShowSetupModal(true);
+      }
+      const activeId = res.config.activeProjectId || res.config.projects[0]?.id;
+      if (activeId) {
+        window.omniTool.readDocs(activeId).then(setDocs);
+      }
+    });
+
+    const unsub = window.omniTool.onTelemetry((snap) => {
+      setTelemetry(snap);
+    });
+    return unsub;
+  }, []);
+
+  const activeProject = useMemo(() => {
+    if (!config) return null;
+    return config.projects.find(p => p.id === config.activeProjectId) || config.projects[0] || null;
+  }, [config]);
+
+  // Keep native Electron WebContentsView bounds synchronized with the React slot
+  useEffect(() => {
+    const syncBounds = () => {
+      const el = embedSlotRef.current;
+      const shouldShow = (layoutMode === 'split' || layoutMode === 'chat') && !anyModalOpen && Boolean(el);
+      if (!el || !shouldShow) {
+        window.omniTool.setEmbedBounds({ x: 0, y: 0, width: 0, height: 0, visible: false });
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      window.omniTool.setEmbedBounds({
+        x: rect.left,
+        y: rect.top,
+        width: rect.width,
+        height: rect.height,
+        visible: true
+      });
+    };
+
+    syncBounds();
+    const observer = new ResizeObserver(syncBounds);
+    if (embedSlotRef.current) observer.observe(embedSlotRef.current);
+    window.addEventListener('resize', syncBounds);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', syncBounds);
+    };
+  }, [layoutMode, anyModalOpen, activeTab]);
+
+  const updateConfig = async (patch: Partial<HubConfig>) => {
+    if (!config) return;
+    const next = { ...config, ...patch };
+    setConfig(next);
+    const saved = await window.omniTool.saveConfig(next);
+    setTelemetry(saved.telemetry);
+  };
+
+  const handleSelectProject = async (projectId: string) => {
+    await updateConfig({ activeProjectId: projectId });
+    const nextDocs = await window.omniTool.readDocs(projectId);
+    setDocs(nextDocs);
+    setEditingOverview(false);
+    setEditingAgentsMd(false);
+  };
+
+  const handleLaunch = async (vendor: VendorId, sessionId?: string, reviewMode?: boolean) => {
+    if (!activeProject) {
+      setShowNewProjectModal(true);
+      return;
+    }
+    setStatusBanner(`Launching ${vendor.toUpperCase()} in ${activeProject.rootPath}...`);
+    const res = await window.omniTool.launchAgent({
+      vendor,
+      projectPath: activeProject.rootPath,
+      sessionId,
+      reviewMode
+    });
+    setStatusBanner(res.message);
+    if (res.mode === 'embedded-rc' && res.embeddedUrl) {
+      setEmbedUrl(res.embeddedUrl);
+      if (layoutMode === 'workspace') setLayoutMode('split');
+    }
+  };
+
+  const handleCreateOrImportProject = async (rootPath: string, name?: string, scaffold = true) => {
+    if (!rootPath.trim()) return;
+    const res = await window.omniTool.addProject({
+      name: name?.trim() || rootPath.split(/[\\/]/).filter(Boolean).pop() || 'Project',
+      rootPath: rootPath.trim(),
+      scaffoldDocs: scaffold
+    });
+    setConfig(res.config);
+    setDocs(res.docs);
+    setTelemetry(res.telemetry);
+    setShowNewProjectModal(false);
+    setNewProjName('');
+    setNewProjPath('');
+  };
+
+  const filteredSessions = useMemo(() => {
+    const list = telemetry?.sessions || [];
+    return list.filter((s) => {
+      if (vendorFilter !== 'all' && s.vendor !== vendorFilter) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        return (
+          s.title.toLowerCase().includes(q) ||
+          s.model.toLowerCase().includes(q) ||
+          s.lastActivity.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [telemetry, vendorFilter, searchQuery]);
+
+  if (!config) {
+    return <div style={{ padding: 32 }}>Loading OmniTool...</div>;
+  }
+
+  const q = telemetry?.quotas;
+
+  return (
+    <div className="hub-shell" data-theme={config.theme}>
+      {/* Top Skin & Mode Strip */}
+      <div className="hub-subbar">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <strong>OMNITOOL — MULTI-AGENT DESKTOP LAUNCHER &amp; TELEMETRY</strong>
+          {telemetry?.isDemoData && (
+            <span style={{ color: '#ffad42', fontWeight: 700 }}>
+              [DEMO TELEMETRY PREVIEW — Toggle off in Settings or add an active project]
+            </span>
+          )}
+        </div>
+
+        <div className="skin-pills">
+          <span>Visual Skin:</span>
+          {(
+            [
+              ['y2k-chrome', 'Y2K Cyber Chrome'],
+              ['dark-slate', 'Modern Dark Slate'],
+              ['y2k-ice', 'Y2K Ice Titanium']
+            ] as Array<[ThemeId, string]>
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              className={`skin-pill ${config.theme === id ? 'active' : ''}`}
+              onClick={() => updateConfig({ theme: id })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <button
+            className="skin-pill"
+            onClick={() => updateConfig({ demoTelemetry: !config.demoTelemetry })}
+            title="Toggle simulated workers when local agents are idle"
+          >
+            {config.demoTelemetry ? 'Demo: ON' : 'Demo: OFF'}
+          </button>
+          <button className="skin-pill" onClick={() => setShowSetupModal(true)}>
+            Setup &amp; Paths
+          </button>
+        </div>
+      </div>
+
+      {/* Brushed Metallic Launcher Deck */}
+      <header className="launcher-deck">
+        <div className="deck-left">
+          <div className="brand-badge">
+            <span className="brand-dot" />
+            <span>OMNITOOL</span>
+          </div>
+
+          <select
+            className="project-select"
+            value={activeProject?.id || ''}
+            onChange={(e) => handleSelectProject(e.target.value)}
+          >
+            {config.projects.length === 0 && <option value="">No project selected — click + Add Project</option>}
+            {config.projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} — {p.rootPath}
+              </option>
+            ))}
+          </select>
+
+          <button className="deck-btn" onClick={() => setShowNewProjectModal(true)}>
+            + Add / Create Project
+          </button>
+
+          {activeProject && (
+            <button
+              className="deck-btn"
+              onClick={() => window.omniTool.openPathInExplorer(activeProject.rootPath)}
+              title="Open project directory in OS file explorer"
+            >
+              Folder ↗
+            </button>
+          )}
+        </div>
+
+        <div className="deck-right">
+          <div className="layout-segmented">
+            <button className={layoutMode === 'workspace' ? 'active' : ''} onClick={() => setLayoutMode('workspace')}>
+              Workspace
+            </button>
+            <button className={layoutMode === 'split' ? 'active' : ''} onClick={() => setLayoutMode('split')}>
+              Split + Embedded Agy
+            </button>
+            <button className={layoutMode === 'chat' ? 'active' : ''} onClick={() => setLayoutMode('chat')}>
+              Full Embedded
+            </button>
+          </div>
+
+          <button className="gel-btn gel-claude" onClick={() => handleLaunch('claude')}>
+            <span>+ Claude ↗</span>
+            <span className="gel-quota-pill">
+              {q?.claude.fiveHour.available ? `${q.claude.fiveHour.usedPercent}%` : 'Desktop'}
+            </span>
+          </button>
+
+          <button className="gel-btn gel-codex" onClick={() => handleLaunch('codex')}>
+            <span>+ Codex ↗</span>
+            <span className="gel-quota-pill">
+              {q?.codex.fiveHour.available ? `${q.codex.fiveHour.usedPercent}%` : 'Desktop'}
+            </span>
+          </button>
+
+          <button className="gel-btn gel-agy" onClick={() => handleLaunch('antigravity')}>
+            <span>+ Antigravity ◫</span>
+            <span className="gel-quota-pill">
+              {q?.antigravity.geminiFiveHour.available ? `${q.antigravity.geminiFiveHour.usedPercent}%` : 'Embed'}
+            </span>
+          </button>
+        </div>
+      </header>
+
+      {/* Always-On Live Fleet Telemetry Strip */}
+      <div className="lcd-strip">
+        <div className="tally-list">
+          <span className="tally-chip">ACTIVE MODELS</span>
+          {(telemetry?.modelTallies || []).length === 0 && (
+            <span style={{ color: '#7ea2c7' }}>0 active workers in current folder</span>
+          )}
+          {(telemetry?.modelTallies || []).map((t) => (
+            <span key={`${t.vendor}-${t.modelLabel}`} className={`tally-chip ${t.vendor}`}>
+              {t.totalCount}× {t.modelLabel} ({t.workingCount}/{t.totalCount} working)
+            </span>
+          ))}
+        </div>
+
+        <div className="lcd-ticker" title={telemetry?.tickerLine}>
+          {statusBanner || telemetry?.tickerLine}
+        </div>
+
+        <div className="lcd-speed">
+          <div>
+            <strong>{telemetry?.totalTokPerSec ?? 0} tok/s</strong>
+            <span style={{ color: '#7cc5de', marginLeft: 8 }}>{telemetry?.totalTpm ?? 0} TPM</span>
+          </div>
+          <Sparkline values={telemetry?.sparklineHistory || []} />
+        </div>
+      </div>
+
+      {/* Main Split Content */}
+      <div className="hub-body">
+        {/* Left Project-Filtered Chats Sidebar */}
+        <aside className="hub-sidebar">
+          <div className="sidebar-header">
+            <div className="sidebar-title-row">
+              <span>PROJECT CHATS (FILTERED)</span>
+              <span>{filteredSessions.length} threads</span>
+            </div>
+            <input
+              className="sidebar-search"
+              placeholder="Search sessions, models, files..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+            <div className="filter-pills">
+              {(['all', 'claude', 'codex', 'antigravity'] as const).map((v) => (
+                <button
+                  key={v}
+                  className={vendorFilter === v ? 'active' : ''}
+                  onClick={() => setVendorFilter(v)}
+                >
+                  {v === 'all' ? 'All' : v[0].toUpperCase() + v.slice(1)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="session-list">
+            {filteredSessions.length === 0 && (
+              <div style={{ color: 'var(--text-muted)', padding: 12, textAlign: 'center' }}>
+                No sessions recorded for this project folder yet. Click <b>+ Claude</b>, <b>+ Codex</b>, or{' '}
+                <b>+ Antigravity</b> above to start one rooted here.
+              </div>
+            )}
+            {filteredSessions.map((s) => (
+              <div key={`${s.vendor}-${s.id}`} className="session-card">
+                <div className="session-card-title">
+                  <span>{s.title}</span>
+                  <span style={{ color: s.status === 'working' ? '#26e3a6' : 'var(--text-muted)' }}>●</span>
+                </div>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <span className={`vendor-tag ${s.vendor}`}>{s.vendor}</span>
+                  <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{s.model}</span>
+                  {s.tokPerSec > 0 && (
+                    <span style={{ fontSize: 11, color: 'var(--accent-cyan)', fontFamily: 'Consolas, monospace' }}>
+                      {s.tokPerSec} tok/s ({s.speedKind})
+                    </span>
+                  )}
+                </div>
+                <div className="session-activity">{s.lastActivity}</div>
+                <div className="session-footer">
+                  <span>{new Date(s.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                  <div style={{ display: 'flex', gap: 5 }}>
+                    {s.vendor === 'codex' && (
+                      <button
+                        className="mini-btn"
+                        onClick={() => handleLaunch('codex', s.id, true)}
+                        title="Open Codex Desktop directly in Last-Turn Diff Review mode"
+                      >
+                        Diff ↗
+                      </button>
+                    )}
+                    <button className="mini-btn" onClick={() => handleLaunch(s.vendor, s.id)}>
+                      {s.vendor === 'antigravity' ? 'Embed ◫' : 'Resume ↗'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="sidebar-footer">
+            <span>
+              ● Global Skills:{' '}
+              {env?.globalSkillsLinked.claudeLinked && env?.globalSkillsLinked.agentsLinked ? 'Linked' : 'Setup Ready'}
+            </span>
+            <span>● Zero-PTY Native</span>
+          </div>
+        </aside>
+
+        {/* Main Workspace + Optional Split WebContentsView */}
+        <div className="workspace-column">
+          {layoutMode !== 'chat' && (
+            <main className="docs-pane">
+              <nav className="tab-bar">
+                <button className={`tab-btn ${activeTab === 'overview' ? 'active' : ''}`} onClick={() => setActiveTab('overview')}>
+                  📄 Overview.md
+                </button>
+                <button className={`tab-btn ${activeTab === 'board' ? 'active' : ''}`} onClick={() => setActiveTab('board')}>
+                  🗂️ Workspace Board.html
+                </button>
+                <button className={`tab-btn ${activeTab === 'thinking' ? 'active' : ''}`} onClick={() => setActiveTab('thinking')}>
+                  🧠 Live Agents &amp; Thinking ({telemetry?.workers.length || 0})
+                </button>
+                <button className={`tab-btn ${activeTab === 'quotas' ? 'active' : ''}`} onClick={() => setActiveTab('quotas')}>
+                  ⚡ Usage &amp; Quotas
+                </button>
+                <button className={`tab-btn ${activeTab === 'agents' ? 'active' : ''}`} onClick={() => setActiveTab('agents')}>
+                  ⚙️ AGENTS.md
+                </button>
+              </nav>
+
+              <div className="breadcrumb-bar">
+                <span>
+                  {activeProject ? `${activeProject.rootPath} / ${activeProject.docsDir}` : 'Select or create a project'}
+                </span>
+                {activeProject && (
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      className="mini-btn"
+                      onClick={async () => {
+                        const updated = await window.omniTool.scaffoldProjectDocs(activeProject.id);
+                        if (updated) setDocs(updated);
+                      }}
+                    >
+                      Scaffold Missing Docs
+                    </button>
+                    <button
+                      className="mini-btn"
+                      onClick={async () => {
+                        const refreshed = await window.omniTool.readDocs(activeProject.id);
+                        if (refreshed) setDocs(refreshed);
+                      }}
+                    >
+                      ↻ Reload Disk
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="tab-content">
+                {/* TAB 1: OVERVIEW.MD */}
+                {activeTab === 'overview' && (
+                  <>
+                    <div className="grid-3" style={{ marginBottom: 14 }}>
+                      <div className="y2k-card" style={{ cursor: 'pointer' }} onClick={() => setActiveTab('thinking')}>
+                        <div className="y2k-card-header">
+                          <h3>Active Model Matrix</h3>
+                          <span className="vent-slits">||||||||</span>
+                        </div>
+                        <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 4 }}>
+                          {(telemetry?.modelTallies || []).map(m => `${m.totalCount}× ${m.modelLabel}`).join(' + ') ||
+                            'No active workers'}
+                        </div>
+                        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                          {telemetry?.totalTokPerSec ?? 0} tok/s combined • Click to inspect live CLI reasoning →
+                        </div>
+                      </div>
+
+                      <div className="y2k-card" style={{ cursor: 'pointer' }} onClick={() => setActiveTab('board')}>
+                        <div className="y2k-card-header">
+                          <h3>Workspace Board.html</h3>
+                          <span className="vent-slits">||||||||</span>
+                        </div>
+                        <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 4 }}>
+                          Mr. Mak-Style Visual Artifacts
+                        </div>
+                        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                          Reference images, architecture map &amp; pinned engineering notes →
+                        </div>
+                      </div>
+
+                      <div className="y2k-card" style={{ cursor: 'pointer' }} onClick={() => setActiveTab('quotas')}>
+                        <div className="y2k-card-header">
+                          <h3>5h / 7d Rate-Limit Headroom</h3>
+                          <span className="vent-slits">||||||||</span>
+                        </div>
+                        <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 4 }}>
+                          Claude {q?.claude.fiveHour.usedPercent ?? 0}% • Codex {q?.codex.fiveHour.usedPercent ?? 0}% •
+                          Agy {q?.antigravity.geminiFiveHour.usedPercent ?? 0}%
+                        </div>
+                        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                          Zero-API-cost local quota telemetry across all 3 ecosystems →
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="y2k-card">
+                      <div className="y2k-card-header">
+                        <h3>{docs?.overviewPath || 'docs/Overview.md'}</h3>
+                        <div style={{ display: 'flex', gap: 8 }}>
+                          {!editingOverview ? (
+                            <button
+                              className="mini-btn"
+                              onClick={() => {
+                                setOverviewDraft(docs?.overviewMarkdown || '');
+                                setEditingOverview(true);
+                              }}
+                            >
+                              Edit Overview.md
+                            </button>
+                          ) : (
+                            <>
+                              <button
+                                className="mini-btn"
+                                onClick={async () => {
+                                  if (!activeProject) return;
+                                  const next = await window.omniTool.saveDocFile({
+                                    projectId: activeProject.id,
+                                    target: 'overview',
+                                    content: overviewDraft
+                                  });
+                                  setDocs(next);
+                                  setEditingOverview(false);
+                                }}
+                              >
+                                Save to Disk
+                              </button>
+                              <button className="mini-btn" onClick={() => setEditingOverview(false)}>
+                                Cancel
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      {editingOverview ? (
+                        <textarea
+                          className="editor-textarea"
+                          value={overviewDraft}
+                          onChange={(e) => setOverviewDraft(e.target.value)}
+                        />
+                      ) : (
+                        <div
+                          className="md-body"
+                          dangerouslySetInnerHTML={{
+                            __html: renderMarkdownToHtml(docs?.overviewMarkdown || '# Select a project to begin')
+                          }}
+                        />
+                      )}
+                    </div>
+                  </>
+                )}
+
+                {/* TAB 2: WORKSPACE BOARD.HTML */}
+                {activeTab === 'board' && (
+                  <div className="y2k-card" style={{ height: 'calc(100vh - 235px)', display: 'flex', flexDirection: 'column' }}>
+                    <div className="y2k-card-header">
+                      <h3>{docs?.workspaceBoardPath || 'docs/Workspace Board.html'}</h3>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        {docs?.workspaceBoardPath && (
+                          <button
+                            className="mini-btn"
+                            onClick={() => window.omniTool.openPathInExplorer(docs.workspaceBoardPath)}
+                          >
+                            Open HTML File ↗
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <iframe
+                      title="Workspace Board"
+                      sandbox="allow-scripts"
+                      srcDoc={docs?.workspaceBoardHtml || ''}
+                      style={{
+                        flex: 1,
+                        width: '100%',
+                        border: '1px solid var(--border-bevel)',
+                        borderRadius: 8,
+                        background: '#0b121c'
+                      }}
+                    />
+                  </div>
+                )}
+
+                {/* TAB 3: LIVE AGENTS & THINKING */}
+                {activeTab === 'thinking' && (
+                  <>
+                    <div className="y2k-card">
+                      <div className="y2k-card-header">
+                        <h3>Real-Time Fleet Throughput &amp; Active Model Breakdown</h3>
+                        <span className="vent-slits">
+                          {telemetry?.totalTokPerSec ?? 0} tok/s • {telemetry?.totalTpm ?? 0} TPM
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+                        {(telemetry?.modelTallies || []).map((m) => (
+                          <span key={`${m.vendor}-${m.modelLabel}`} className={`tally-chip ${m.vendor}`}>
+                            {m.totalCount}× {m.modelLabel} • {m.workingCount} working
+                          </span>
+                        ))}
+                      </div>
+                      <Oscilloscope values={telemetry?.sparklineHistory || []} />
+                    </div>
+
+                    <div className="grid-2">
+                      {(telemetry?.workers || []).map((w) => (
+                        <div key={`${w.vendor}-${w.id}`} className="y2k-card">
+                          <div className="y2k-card-header">
+                            <div style={{ display: 'flex', gap: 7, alignItems: 'center' }}>
+                              <span className={`vendor-tag ${w.vendor}`}>{w.vendor}</span>
+                              <strong>{w.modelLabel}</strong>
+                              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>({w.role} • {w.effort})</span>
+                            </div>
+                            <span style={{ fontFamily: 'Consolas, monospace', color: 'var(--accent-cyan)', fontWeight: 700 }}>
+                              {w.tokPerSec} tok/s ({w.speedKind})
+                            </span>
+                          </div>
+
+                          <div style={{ fontWeight: 700, marginBottom: 5 }}>{w.name}</div>
+                          <div style={{ fontSize: 11.5, fontFamily: 'Consolas, monospace', color: 'var(--text-secondary)' }}>
+                            Active step: {w.currentToolOrFile}
+                          </div>
+
+                          <div className="thinking-box">
+                            <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 3 }}>
+                              REASONING SOURCE: {w.thinkingSource.toUpperCase()}
+                              {w.ttftMs ? ` • TTFT ${w.ttftMs}ms` : ''}
+                            </div>
+                            {w.thinkingText}
+                          </div>
+
+                          <div
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              marginTop: 8,
+                              fontSize: 11,
+                              color: 'var(--text-muted)',
+                              fontFamily: 'Consolas, monospace'
+                            }}
+                          >
+                            <span>
+                              In: {w.inputTokens.toLocaleString()} • Out: {w.outputTokens.toLocaleString()} • Think:{' '}
+                              {w.thinkingTokens.toLocaleString()}
+                            </span>
+                            {w.contextUsed && w.contextMax ? (
+                              <span>
+                                Ctx: {Math.round((w.contextUsed / w.contextMax) * 100)}% ({Math.round(w.contextUsed / 1000)}k/
+                                {Math.round(w.contextMax / 1000)}k)
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+
+                {/* TAB 4: USAGE & QUOTAS */}
+                {activeTab === 'quotas' && q && (
+                  <>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                      <h2 style={{ fontSize: 16 }}>Multi-Agent 5-Hour &amp; Weekly Usage Limits</h2>
+                      <button
+                        className="deck-btn"
+                        onClick={async () => {
+                          const snap = await window.omniTool.refreshQuotas();
+                          setTelemetry(snap);
+                        }}
+                      >
+                        ↻ Refresh Quotas Now
+                      </button>
+                    </div>
+
+                    <div className="grid-3">
+                      <div className="y2k-card">
+                        <div className="y2k-card-header">
+                          <h3>Claude Code</h3>
+                          <span className="vendor-tag claude">plan-limits.json</span>
+                        </div>
+                        <QuotaBar window={q.claude.fiveHour} color="#f59e42" />
+                        <QuotaBar window={q.claude.sevenDay} color="#f59e42" />
+                        <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 8 }}>{q.claude.sourceNote}</p>
+                      </div>
+
+                      <div className="y2k-card">
+                        <div className="y2k-card-header">
+                          <h3>OpenAI Codex {q.codex.planType ? `(${q.codex.planType.toUpperCase()})` : ''}</h3>
+                          <span className="vendor-tag codex">rollout JSONL</span>
+                        </div>
+                        <QuotaBar window={q.codex.fiveHour} color="#22d3a6" />
+                        <QuotaBar window={q.codex.weekly} color="#22d3a6" />
+                        <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 8 }}>{q.codex.sourceNote}</p>
+                      </div>
+
+                      <div className="y2k-card">
+                        <div className="y2k-card-header">
+                          <h3>Google Antigravity (Dual Pool)</h3>
+                          <span className="vendor-tag antigravity">agy usage --json</span>
+                        </div>
+                        <QuotaBar window={q.antigravity.geminiFiveHour} color="#a970ff" />
+                        <QuotaBar window={q.antigravity.geminiWeekly} color="#a970ff" />
+                        <QuotaBar window={q.antigravity.externalFiveHour} color="#38e8ff" />
+                        <QuotaBar window={q.antigravity.externalWeekly} color="#38e8ff" />
+                        <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 8 }}>{q.antigravity.sourceNote}</p>
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {/* TAB 5: AGENTS.MD */}
+                {activeTab === 'agents' && (
+                  <div className="y2k-card">
+                    <div className="y2k-card-header">
+                      <h3>{docs?.agentsMdPath || 'AGENTS.md'} (Shared with CLAUDE.md via @AGENTS.md)</h3>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        {!editingAgentsMd ? (
+                          <button
+                            className="mini-btn"
+                            onClick={() => {
+                              setAgentsMdDraft(docs?.agentsMarkdown || '');
+                              setEditingAgentsMd(true);
+                            }}
+                          >
+                            Edit AGENTS.md
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              className="mini-btn"
+                              onClick={async () => {
+                                if (!activeProject) return;
+                                const next = await window.omniTool.saveDocFile({
+                                  projectId: activeProject.id,
+                                  target: 'agents',
+                                  content: agentsMdDraft
+                                });
+                                setDocs(next);
+                                setEditingAgentsMd(false);
+                              }}
+                            >
+                              Save AGENTS.md
+                            </button>
+                            <button className="mini-btn" onClick={() => setEditingAgentsMd(false)}>
+                              Cancel
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                    {editingAgentsMd ? (
+                      <textarea
+                        className="editor-textarea"
+                        value={agentsMdDraft}
+                        onChange={(e) => setAgentsMdDraft(e.target.value)}
+                      />
+                    ) : (
+                      <div
+                        className="md-body"
+                        dangerouslySetInnerHTML={{
+                          __html: renderMarkdownToHtml(docs?.agentsMarkdown || '# No AGENTS.md yet')
+                        }}
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+            </main>
+          )}
+
+          {/* Embedded Electron WebContentsView Host Panel (Antigravity Remote Control) */}
+          {(layoutMode === 'split' || layoutMode === 'chat') && (
+            <section className={`embed-pane ${layoutMode === 'chat' ? 'full' : ''}`}>
+              <div className="embed-toolbar">
+                <span className="vendor-tag antigravity">WebContentsView</span>
+                <input
+                  className="embed-url-input"
+                  value={embedUrl}
+                  onChange={(e) => setEmbedUrl(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') window.omniTool.loadEmbedUrl(embedUrl);
+                  }}
+                />
+                <button className="mini-btn" onClick={() => window.omniTool.loadEmbedUrl(embedUrl)}>
+                  Go
+                </button>
+                <button className="mini-btn" onClick={() => window.omniTool.reloadEmbed()}>
+                  ↻
+                </button>
+                <button className="mini-btn" onClick={() => window.omniTool.openEmbedExternal()}>
+                  Browser ↗
+                </button>
+                <button className="mini-btn" onClick={() => setLayoutMode('workspace')}>
+                  ✕
+                </button>
+              </div>
+              <div ref={embedSlotRef} className="embed-slot">
+                <span>Embedded Chromium WebContentsView Surface (persist:antigravity)</span>
+              </div>
+            </section>
+          )}
+        </div>
+      </div>
+
+      {/* Add / Create Project Modal */}
+      {showNewProjectModal && (
+        <div className="modal-backdrop" onClick={() => setShowNewProjectModal(false)}>
+          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ marginBottom: 12 }}>Add or Create Project Directory</h2>
+            <div className="form-row">
+              <label>Project Root Folder (Never hardcoded — stored in local config)</label>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  className="form-input"
+                  placeholder="Select or paste folder path..."
+                  value={newProjPath}
+                  onChange={(e) => setNewProjPath(e.target.value)}
+                />
+                <button
+                  className="deck-btn"
+                  onClick={async () => {
+                    const picked = await window.omniTool.pickFolder('Select Project Root Folder');
+                    if (picked) {
+                      setNewProjPath(picked);
+                      if (!newProjName) {
+                        setNewProjName(picked.split(/[\\/]/).filter(Boolean).pop() || '');
+                      }
+                    }
+                  }}
+                >
+                  Browse…
+                </button>
+              </div>
+            </div>
+
+            <div className="form-row">
+              <label>Display Name</label>
+              <input
+                className="form-input"
+                placeholder="My Game / SaaS Backend"
+                value={newProjName}
+                onChange={(e) => setNewProjName(e.target.value)}
+              />
+            </div>
+
+            <div className="form-row">
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={newProjScaffold}
+                  onChange={(e) => setNewProjScaffold(e.target.checked)}
+                />
+                <span>
+                  Initialize missing <code>docs/Overview.md</code>, <code>docs/Workspace Board.html</code>,{' '}
+                  <code>AGENTS.md</code>, and <code>CLAUDE.md</code> (never overwrites existing files)
+                </span>
+              </label>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+              <button className="mini-btn" onClick={() => setShowNewProjectModal(false)}>
+                Cancel
+              </button>
+              <button
+                className="gel-btn gel-codex"
+                onClick={() => handleCreateOrImportProject(newProjPath, newProjName, newProjScaffold)}
+              >
+                Save &amp; Switch to Project
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* First-Run / SETUP.md & Dynamic Paths Modal */}
+      {showSetupModal && (
+        <div className="modal-backdrop" onClick={() => setShowSetupModal(false)}>
+          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ marginBottom: 6 }}>OmniTool — Dynamic Environment &amp; SETUP.md Bootstrap</h2>
+            <p style={{ color: 'var(--text-secondary)', marginBottom: 14, fontSize: 12 }}>
+              Zero paths are hardcoded. Either run <code>Read SETUP.md and initialize OmniTool</code> in Claude,
+              Codex, or Antigravity, or review auto-detected paths and one-click import your recent workspaces below.
+            </p>
+
+            <div className="y2k-card">
+              <div className="y2k-card-header">
+                <h3>Auto-Discovered Local Agents</h3>
+                <button
+                  className="mini-btn"
+                  onClick={async () => {
+                    const refreshed = await window.omniTool.discoverEnvironment();
+                    setEnv(refreshed);
+                  }}
+                >
+                  ↻ Re-Scan OS
+                </button>
+              </div>
+              <div style={{ fontSize: 12, lineHeight: 1.7, fontFamily: 'Consolas, monospace' }}>
+                <div>
+                  <b>Claude:</b> {env?.claude.protocolRegistered ? 'claude:// Deep Link Ready' : 'No claude://'}{' '}
+                  • CLI: {env?.claude.binary || 'not found'}
+                </div>
+                <div>
+                  <b>Codex:</b> {env?.codex.protocolRegistered ? 'codex:// Deep Link Ready' : 'No codex://'}{' '}
+                  • DB: {env?.codex.stateDb || 'not found'}
+                </div>
+                <div>
+                  <b>Antigravity:</b>{' '}
+                  {env?.antigravity.protocolRegistered ? 'antigravity://' : 'Embedded WebContentsView (--remote-control)'}{' '}
+                  • CLI: {env?.antigravity.binary || 'not found'}
+                </div>
+              </div>
+            </div>
+
+            <div className="y2k-card">
+              <div className="y2k-card-header">
+                <h3>Shared Global Skills Folder (~/.claude/skills &amp; ~/.agents/skills)</h3>
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  className="form-input"
+                  value={config.globalSkillsDir}
+                  onChange={(e) => setConfig({ ...config, globalSkillsDir: e.target.value })}
+                />
+                <button
+                  className="deck-btn"
+                  onClick={async () => {
+                    const picked = await window.omniTool.pickFolder('Select Global Shared Skills Folder');
+                    if (picked) setConfig({ ...config, globalSkillsDir: picked });
+                  }}
+                >
+                  Browse…
+                </button>
+                <button
+                  className="gel-btn gel-claude"
+                  onClick={async () => {
+                    const res = await window.omniTool.linkGlobalSkills(config.globalSkillsDir);
+                    setStatusBanner(res.details.join(' | '));
+                    const refreshed = await window.omniTool.discoverEnvironment();
+                    setEnv(refreshed);
+                  }}
+                >
+                  Link Junctions
+                </button>
+              </div>
+            </div>
+
+            {(env?.candidateProjectPaths || []).length > 0 && (
+              <div className="y2k-card">
+                <div className="y2k-card-header">
+                  <h3>Discovered Recent Workspaces (One-Click Import)</h3>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 170, overflowY: 'auto' }}>
+                  {env!.candidateProjectPaths.map((p) => {
+                    const already = config.projects.some(x => x.rootPath.toLowerCase() === p.toLowerCase());
+                    return (
+                      <div
+                        key={p}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          fontSize: 11.5,
+                          fontFamily: 'Consolas, monospace',
+                          background: 'var(--bg-card-inner)',
+                          padding: '5px 9px',
+                          borderRadius: 6
+                        }}
+                      >
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p}</span>
+                        <button
+                          className="mini-btn"
+                          disabled={already}
+                          onClick={() => handleCreateOrImportProject(p, undefined, true)}
+                        >
+                          {already ? 'Added ✓' : '+ Import'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 14 }}>
+              <button
+                className="deck-btn"
+                onClick={() => {
+                  navigator.clipboard.writeText('Read SETUP.md and initialize OmniTool on this machine.');
+                  setStatusBanner('Copied SETUP.md bootstrap prompt to clipboard!');
+                }}
+              >
+                Copy SETUP.md Agent Prompt
+              </button>
+              <button
+                className="gel-btn gel-codex"
+                onClick={async () => {
+                  await updateConfig(config);
+                  setShowSetupModal(false);
+                }}
+              >
+                Done &amp; Save Config
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function QuotaBar({
+  window: w,
+  color
+}: {
+  window: { label: string; usedPercent: number; resetsAtIso: string | null; available: boolean };
+  color: string;
+}) {
+  const pct = Math.max(0, Math.min(100, w.usedPercent));
+  const barColor = pct >= 85 ? '#ff5c77' : color;
+  return (
+    <div className="quota-meter">
+      <div className="quota-meter-top">
+        <span>{w.label}</span>
+        <strong style={{ fontFamily: 'Consolas, monospace' }}>
+          {w.available ? `${pct}% used` : 'N/A'}
+        </strong>
+      </div>
+      <div className="quota-track">
+        <div className="quota-fill" style={{ width: `${pct}%`, background: barColor }} />
+      </div>
+      {w.resetsAtIso && (
+        <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
+          Resets: {new Date(w.resetsAtIso).toLocaleString()}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Sparkline({ values }: { values: number[] }) {
+  const max = Math.max(50, ...values);
+  const w = 78;
+  const h = 22;
+  const pts = values
+    .map((v, i) => {
+      const x = (i / Math.max(1, values.length - 1)) * w;
+      const y = h - (v / max) * (h - 4) - 2;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+  return (
+    <svg width={w} height={h} style={{ background: '#050b12', borderRadius: 4, border: '1px solid #1f3b57' }}>
+      <polyline fill="none" stroke="#38e8ff" strokeWidth="1.8" points={pts} />
+    </svg>
+  );
+}
+
+function Oscilloscope({ values }: { values: number[] }) {
+  const max = Math.max(80, ...values);
+  const w = 760;
+  const h = 84;
+  const pts = values
+    .map((v, i) => {
+      const x = (i / Math.max(1, values.length - 1)) * w;
+      const y = h - (v / max) * (h - 14) - 7;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+  return (
+    <svg
+      viewBox={`0 0 ${w} ${h}`}
+      style={{
+        width: '100%',
+        height: 84,
+        background: '#060d16',
+        border: '1px solid var(--border-bevel)',
+        borderRadius: 8
+      }}
+    >
+      <line x1="0" y1={h / 2} x2={w} y2={h / 2} stroke="#172a3f" strokeDasharray="4 4" />
+      <polyline fill="none" stroke="#38e8ff" strokeWidth="2.4" points={pts} />
+    </svg>
+  );
+}

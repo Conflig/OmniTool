@@ -1,0 +1,249 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import type { EmbedBoundsPayload, HubConfig, LaunchRequest, ProjectItem } from '../shared/types';
+import {
+  linkSharedGlobalSkills,
+  loadOrCreateDefaultConfig,
+  readProjectDocs,
+  saveHubConfig,
+  scaffoldProjectDocsIfMissing
+} from './configStore';
+import { discoverEnvironment } from './resolveEnvironment';
+import { EmbeddedViewManager } from './embeddedViewManager';
+import { AgentLauncher } from './agentLauncher';
+import { TelemetryEngine } from './telemetry/telemetryEngine';
+
+let mainWindow: BrowserWindow | null = null;
+let currentConfig: HubConfig;
+let isFirstRunFlag = false;
+let currentConfigPath = '';
+let embedManager: EmbeddedViewManager | null = null;
+let agentLauncher: AgentLauncher | null = null;
+const telemetryEngine = new TelemetryEngine();
+let pollTimer: NodeJS.Timeout | null = null;
+
+async function createWindow(): Promise<void> {
+  const loaded = await loadOrCreateDefaultConfig();
+  currentConfig = loaded.config;
+  isFirstRunFlag = loaded.isFirstRun;
+  currentConfigPath = loaded.configPath;
+
+  mainWindow = new BrowserWindow({
+    width: 1460,
+    height: 920,
+    minWidth: 1080,
+    minHeight: 680,
+    backgroundColor: '#0b111a',
+    title: 'OmniTool',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false
+    }
+  });
+
+  embedManager = new EmbeddedViewManager(mainWindow);
+  agentLauncher = new AgentLauncher(embedManager);
+
+  if (process.env.ELECTRON_RENDERER_URL) {
+    await mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL);
+  } else {
+    await mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
+  }
+
+  pollTimer = setInterval(() => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const snap = telemetryEngine.collectSnapshot(currentConfig);
+    mainWindow.webContents.send('hub:telemetry:push', snap);
+  }, 2200);
+
+  mainWindow.on('closed', () => {
+    if (pollTimer) clearInterval(pollTimer);
+    embedManager?.destroy();
+    mainWindow = null;
+  });
+}
+
+function registerIpcHandlers(): void {
+  ipcMain.handle('hub:init', async () => {
+    const env = await discoverEnvironment(currentConfigPath);
+    const telemetry = telemetryEngine.collectSnapshot(currentConfig);
+    return {
+      config: currentConfig,
+      isFirstRun: isFirstRunFlag,
+      configPath: currentConfigPath,
+      environment: env,
+      telemetry
+    };
+  });
+
+  ipcMain.handle('hub:env:discover', async () => {
+    return discoverEnvironment(currentConfigPath, {
+      claudeBin: currentConfig.agents.claude.binaryPath,
+      codexBin: currentConfig.agents.codex.binaryPath,
+      agyBin: currentConfig.agents.antigravity.binaryPath,
+      claudeDir: currentConfig.agents.claude.dataDir,
+      codexDir: currentConfig.agents.codex.dataDir,
+      agyDir: currentConfig.agents.antigravity.dataDir
+    });
+  });
+
+  ipcMain.handle('hub:config:save', async (_e, nextConfig: HubConfig) => {
+    currentConfig = nextConfig;
+    isFirstRunFlag = false;
+    currentConfigPath = saveHubConfig(currentConfig);
+    const snap = telemetryEngine.collectSnapshot(currentConfig);
+    return { config: currentConfig, configPath: currentConfigPath, telemetry: snap };
+  });
+
+  ipcMain.handle('hub:dialog:pickFolder', async (_e, title?: string) => {
+    if (!mainWindow) return null;
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: title || 'Select Folder',
+      properties: ['openDirectory', 'createDirectory']
+    });
+    return res.canceled || res.filePaths.length === 0 ? null : res.filePaths[0];
+  });
+
+  ipcMain.handle('hub:dialog:pickFile', async (_e, title?: string) => {
+    if (!mainWindow) return null;
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: title || 'Select Executable',
+      properties: ['openFile']
+    });
+    return res.canceled || res.filePaths.length === 0 ? null : res.filePaths[0];
+  });
+
+  ipcMain.handle(
+    'hub:project:add',
+    async (_e, payload: { name: string; rootPath: string; scaffoldDocs: boolean }) => {
+      fs.mkdirSync(payload.rootPath, { recursive: true });
+      const existing = currentConfig.projects.find(
+        p => path.resolve(p.rootPath).toLowerCase() === path.resolve(payload.rootPath).toLowerCase()
+      );
+      let item: ProjectItem;
+      if (existing) {
+        item = existing;
+      } else {
+        item = {
+          id: `proj-${Date.now().toString(36)}`,
+          name: payload.name.trim() || path.basename(payload.rootPath),
+          rootPath: path.resolve(payload.rootPath),
+          docsDir: 'docs',
+          createdAt: new Date().toISOString()
+        };
+        currentConfig.projects.push(item);
+      }
+      if (payload.scaffoldDocs) {
+        scaffoldProjectDocsIfMissing(item);
+      }
+      currentConfig.activeProjectId = item.id;
+      if (currentConfig.projects.length > 0) {
+        // Switch off demo mode automatically once user adds real projects unless explicitly toggled
+        currentConfig.demoTelemetry = false;
+      }
+      saveHubConfig(currentConfig);
+      return {
+        config: currentConfig,
+        docs: readProjectDocs(item),
+        telemetry: telemetryEngine.collectSnapshot(currentConfig)
+      };
+    }
+  );
+
+  ipcMain.handle('hub:project:scaffold', async (_e, projectId: string) => {
+    const proj = currentConfig.projects.find(p => p.id === projectId);
+    if (!proj) return null;
+    scaffoldProjectDocsIfMissing(proj);
+    return readProjectDocs(proj);
+  });
+
+  ipcMain.handle('hub:docs:read', async (_e, projectId: string) => {
+    const proj = currentConfig.projects.find(p => p.id === projectId);
+    if (!proj) return null;
+    return readProjectDocs(proj);
+  });
+
+  ipcMain.handle(
+    'hub:docs:saveFile',
+    async (_e, payload: { projectId: string; target: 'overview' | 'agents' | 'board'; content: string }) => {
+      const proj = currentConfig.projects.find(p => p.id === payload.projectId);
+      if (!proj) throw new Error('Project not found');
+      const docsDir = path.join(proj.rootPath, proj.docsDir || 'docs');
+      fs.mkdirSync(docsDir, { recursive: true });
+
+      const dest =
+        payload.target === 'overview'
+          ? path.join(docsDir, 'Overview.md')
+          : payload.target === 'board'
+            ? path.join(docsDir, 'Workspace Board.html')
+            : path.join(proj.rootPath, 'AGENTS.md');
+
+      fs.writeFileSync(dest, payload.content, 'utf8');
+      return readProjectDocs(proj);
+    }
+  );
+
+  ipcMain.handle('hub:skills:link', async (_e, globalSkillsDir: string) => {
+    currentConfig.globalSkillsDir = globalSkillsDir;
+    saveHubConfig(currentConfig);
+    return linkSharedGlobalSkills(globalSkillsDir, currentConfig.agents.claude.dataDir);
+  });
+
+  ipcMain.handle('hub:agent:launch', async (_e, req: LaunchRequest) => {
+    if (!agentLauncher) throw new Error('Launcher not ready');
+    return agentLauncher.launch(req, currentConfig);
+  });
+
+  ipcMain.handle('hub:embed:setBounds', async (_e, bounds: EmbedBoundsPayload) => {
+    embedManager?.applyBounds(bounds);
+  });
+
+  ipcMain.handle('hub:embed:loadUrl', async (_e, url: string) => {
+    embedManager?.loadUrl(url);
+    return { url };
+  });
+
+  ipcMain.handle('hub:embed:reload', async () => {
+    embedManager?.reload();
+  });
+
+  ipcMain.handle('hub:embed:openExternal', async () => {
+    embedManager?.openCurrentInBrowser();
+  });
+
+  ipcMain.handle('hub:quota:refresh', async () => {
+    telemetryEngine.forceQuotaRefresh(currentConfig);
+    return telemetryEngine.collectSnapshot(currentConfig);
+  });
+
+  ipcMain.handle('hub:shell:openPath', async (_e, targetPath: string) => {
+    if (targetPath && fs.existsSync(targetPath)) {
+      await shell.openPath(targetPath);
+    }
+  });
+}
+
+app.whenReady().then(async () => {
+  registerIpcHandlers();
+  await createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow();
+    }
+  });
+});
+
+app.on('before-quit', () => {
+  agentLauncher?.shutdownAll();
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});

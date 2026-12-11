@@ -1,0 +1,26 @@
+appId: com.omnitool.desktop
+productName: OmniTool
+directories:
+  buildResources: build
+  output: dist
+files:
+  - "!**/.vscode/*"
+  - "!src/*"
+  - "!docs/*"
+  - "!electron.vite.config.*"
+  - "!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}"
+extraResources:
+  - from: templates
+    to: templates
+  - from: SETUP.md
+    to: SETUP.md
+asarUnpack:
+  - resources/**
+win:
+  target:
+    - target: portable
+      arch:
+        - x64
+portable:
+  artifactName: OmniTool-Portable-${version}.exe
+npmRebuild: false

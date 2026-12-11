@@ -1,0 +1,250 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
+import type { ActiveWorkerDetail, QuotaWindow, SessionSummary } from '../../shared/types';
+import { pathsMatchProject } from '../resolveEnvironment';
+import { readRecentCompleteJsonlLines } from './jsonlTail';
+import { decodeAgyGenMetadata } from './protobufLite';
+
+export interface AgyQuotaCache {
+  updatedAt: number | null;
+  geminiFiveHour: QuotaWindow;
+  geminiWeekly: QuotaWindow;
+  externalFiveHour: QuotaWindow;
+  externalWeekly: QuotaWindow;
+  sourceNote: string;
+}
+
+let cachedQuota: AgyQuotaCache = {
+  updatedAt: null,
+  geminiFiveHour: { label: 'Gemini 5h Limit', usedPercent: 0, resetsAtIso: null, available: false },
+  geminiWeekly: { label: 'Gemini Weekly', usedPercent: 0, resetsAtIso: null, available: false },
+  externalFiveHour: { label: 'Claude/GPT 5h Limit', usedPercent: 0, resetsAtIso: null, available: false },
+  externalWeekly: { label: 'Claude/GPT Weekly', usedPercent: 0, resetsAtIso: null, available: false },
+  sourceNote: 'Polled via agy usage --json'
+};
+let lastQuotaPollMs = 0;
+let quotaPollInFlight = false;
+
+export function refreshAntigravityQuotaAsync(agyBinary: string | null, force = false): void {
+  if (!agyBinary || !fs.existsSync(agyBinary)) return;
+  if (quotaPollInFlight) return;
+  if (!force && Date.now() - lastQuotaPollMs < 90_000) return;
+
+  quotaPollInFlight = true;
+  lastQuotaPollMs = Date.now();
+
+  execFile(agyBinary, ['usage', '--json'], { timeout: 12_000, windowsHide: true }, (err, stdout) => {
+    quotaPollInFlight = false;
+    if (err || !stdout) return;
+    try {
+      const parsed = JSON.parse(stdout);
+      const groups = parsed?.command?.data?.groups;
+      if (!Array.isArray(groups)) return;
+
+      const next: AgyQuotaCache = {
+        ...cachedQuota,
+        updatedAt: Date.now(),
+        sourceNote: 'Live from agy usage --json'
+      };
+
+      for (const grp of groups) {
+        for (const b of grp.buckets || []) {
+          const usedPct = Math.max(0, Math.min(100, Math.round((1 - Number(b.remaining_fraction ?? 1)) * 1000) / 10));
+          const win: QuotaWindow = {
+            label: b.name || b.id,
+            usedPercent: usedPct,
+            resetsAtIso: b.reset_time || null,
+            available: true
+          };
+          if (b.id === 'gemini-5h') next.geminiFiveHour = win;
+          if (b.id === 'gemini-weekly') next.geminiWeekly = win;
+          if (b.id === '3p-5h') next.externalFiveHour = win;
+          if (b.id === '3p-weekly') next.externalWeekly = win;
+        }
+      }
+      cachedQuota = next;
+    } catch {}
+  });
+}
+
+function uriListMatchesProject(workspaceUrisRaw: unknown, activeProjectPath: string): string | null {
+  if (!workspaceUrisRaw) return null;
+  let candidates: string[] = [];
+  if (typeof workspaceUrisRaw === 'string') {
+    try {
+      const parsed = JSON.parse(workspaceUrisRaw);
+      candidates = Array.isArray(parsed) ? parsed : [workspaceUrisRaw];
+    } catch {
+      candidates = workspaceUrisRaw.split(/[,;\s]+/);
+    }
+  }
+  for (const raw of candidates) {
+    let cleaned = String(raw || '').trim();
+    if (!cleaned) continue;
+    if (cleaned.startsWith('file:///')) {
+      try {
+        cleaned = decodeURIComponent(cleaned.replace(/^file:\/\/\//, ''));
+      } catch {}
+    }
+    if (pathsMatchProject(cleaned, activeProjectPath)) return cleaned;
+  }
+  return null;
+}
+
+export function pollAntigravityTelemetry(
+  agyDataDir: string | null,
+  agyBinary: string | null,
+  activeProjectPath: string | null
+): { sessions: SessionSummary[]; workers: ActiveWorkerDetail[]; quota: AgyQuotaCache } {
+  refreshAntigravityQuotaAsync(agyBinary, false);
+
+  if (!agyDataDir || !fs.existsSync(agyDataDir) || !activeProjectPath) {
+    return { sessions: [], workers: [], quota: cachedQuota };
+  }
+
+  const summariesDbPath = path.join(agyDataDir, 'conversation_summaries.db');
+  if (!fs.existsSync(summariesDbPath)) {
+    return { sessions: [], workers: [], quota: cachedQuota };
+  }
+
+  const sessions: SessionSummary[] = [];
+  const workers: ActiveWorkerDetail[] = [];
+
+  let sumDb: DatabaseSync | null = null;
+  try {
+    sumDb = new DatabaseSync(summariesDbPath, { readOnly: true });
+    const rows = sumDb.prepare(
+      `SELECT conversation_id, title, workspace_uris, status, not_fully_idle, last_modified_time
+       FROM conversation_summaries
+       ORDER BY last_modified_time DESC LIMIT 40`
+    ).all() as Array<Record<string, any>>;
+
+    for (const row of rows) {
+      const convId = String(row.conversation_id || '');
+      if (!convId) continue;
+      const matchedCwd = uriListMatchesProject(row.workspace_uris, activeProjectPath);
+      if (!matchedCwd) continue;
+
+      const hasLock = fs.existsSync(path.join(agyDataDir, 'presence', `${convId}.lock`));
+      const isBusy = Boolean(row.not_fully_idle) || hasLock;
+      const rawTs = row.last_modified_time;
+      const updatedMs = typeof rawTs === 'number'
+        ? (rawTs < 1e11 ? rawTs * 1000 : rawTs)
+        : (Date.parse(String(rawTs || '')) || Date.now());
+
+      // Read plaintext thinking & tool calls from transcript.jsonl
+      const transcriptPath = path.join(agyDataDir, 'brain', convId, '.system_generated', 'logs', 'transcript.jsonl');
+      const lines = readRecentCompleteJsonlLines(transcriptPath, 192 * 1024);
+
+      let modelId = 'gemini-4-neon-high';
+      let thinkingText = '';
+      let lastTool = 'Ready';
+      let stepRunning = false;
+
+      for (const rec of lines) {
+        if (rec.model) modelId = rec.model;
+        if (rec.status === 'RUNNING') stepRunning = true;
+        if (rec.status === 'DONE' || rec.status === 'ERROR') stepRunning = false;
+        if (typeof rec.thinking === 'string' && rec.thinking.trim()) {
+          thinkingText = rec.thinking;
+        }
+        if (Array.isArray(rec.tool_calls) && rec.tool_calls.length > 0) {
+          const tc = rec.tool_calls[rec.tool_calls.length - 1];
+          const argTarget = tc?.args?.Path || tc?.args?.CommandLine || '';
+          lastTool = `${tc?.name || 'tool'}${argTarget ? ' ' + String(argTarget).slice(0, 60) : ''}`;
+        }
+      }
+
+      // Read exact Protobuf TTFT & streaming tok/s from conversations/<uuid>.db
+      let tokPerSec = 0;
+      let ttftMs: number | null = null;
+      let modelLabel = modelId;
+      let inputTokens = 0;
+      let outputTokens = 0;
+      let thinkingTokens = 0;
+      let cachedTokens = 0;
+      let contextUsed: number | null = null;
+      let contextMax: number | null = null;
+
+      const convDbPath = path.join(agyDataDir, 'conversations', `${convId}.db`);
+      if (fs.existsSync(convDbPath)) {
+        let convDb: DatabaseSync | null = null;
+        try {
+          convDb = new DatabaseSync(convDbPath, { readOnly: true });
+          const genRow = convDb.prepare(`SELECT data FROM gen_metadata ORDER BY idx DESC LIMIT 1`).get() as { data?: Uint8Array } | undefined;
+          if (genRow?.data) {
+            const decoded = decodeAgyGenMetadata(genRow.data);
+            if (decoded) {
+              inputTokens = decoded.inputTokens;
+              outputTokens = decoded.outputTokens;
+              thinkingTokens = decoded.thinkingTokens;
+              cachedTokens = decoded.cacheReadTokens;
+              contextUsed = decoded.contextUsed;
+              contextMax = decoded.contextMax;
+              if (decoded.modelId) modelId = decoded.modelId;
+              if (decoded.modelLabel) modelLabel = decoded.modelLabel;
+              if (decoded.ttftSeconds) ttftMs = Math.round(decoded.ttftSeconds * 1000);
+              if (decoded.durationSeconds && decoded.outputTokens > 0) {
+                tokPerSec = Number((decoded.outputTokens / decoded.durationSeconds).toFixed(1));
+              }
+            }
+          }
+        } catch {} finally {
+          try { convDb?.close(); } catch {}
+        }
+      }
+
+      const activeNow = isBusy || stepRunning;
+      const status: 'working' | 'waiting' | 'idle' = activeNow ? 'working' : 'idle';
+      const title = String(row.title || `Antigravity ${convId.slice(0, 8)}`);
+
+      sessions.push({
+        id: convId,
+        vendor: 'antigravity',
+        title,
+        cwd: matchedCwd,
+        model: modelLabel,
+        status,
+        updatedAt: updatedMs,
+        tokPerSec: activeNow ? tokPerSec : 0,
+        speedKind: tokPerSec > 0 ? 'exact' : 'idle',
+        lastActivity: lastTool,
+        workerRole: 'foreground'
+      });
+
+      if (activeNow || Date.now() - updatedMs < 15 * 60 * 1000) {
+        workers.push({
+          id: convId,
+          vendor: 'antigravity',
+          name: title,
+          cwd: matchedCwd,
+          modelId,
+          modelLabel,
+          effort: 'high',
+          role: 'foreground',
+          status,
+          tokPerSec: activeNow ? tokPerSec : 0,
+          speedKind: tokPerSec > 0 ? 'exact' : 'idle',
+          tpm: activeNow ? Math.round(tokPerSec * 60) : 0,
+          ttftMs,
+          inputTokens,
+          outputTokens,
+          thinkingTokens,
+          cachedTokens,
+          contextUsed,
+          contextMax,
+          thinkingText: thinkingText || 'Plaintext planner thinking ready (streamed from transcript.jsonl)...',
+          thinkingSource: thinkingText ? 'plaintext' : 'none',
+          currentToolOrFile: lastTool,
+          updatedAt: updatedMs
+        });
+      }
+    }
+  } catch {} finally {
+    try { sumDb?.close(); } catch {}
+  }
+
+  return { sessions: sessions.slice(0, 25), workers, quota: cachedQuota };
+}

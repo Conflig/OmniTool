@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "composite": true,
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": [
+      "node"
+    ],
+    "strict": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "outDir": "out/tscheck-node"
+  },
+  "include": [
+    "electron.vite.config.ts",
+    "src/shared/**/*",
+    "src/main/**/*",
+    "src/preload/**/*"
+  ]
+}
