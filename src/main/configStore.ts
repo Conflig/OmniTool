@@ -74,7 +74,7 @@ export async function loadOrCreateDefaultConfig(): Promise<{ config: HubConfig; 
   const env = await discoverEnvironment(configPath);
   const defaultConfig: HubConfig = {
     schemaVersion: 1,
-    theme: 'y2k-chrome',
+    theme: 'antigravity',
     globalSkillsDir: env.globalSkillsSuggested,
     demoTelemetry: true,
     agents: {

@@ -371,7 +371,7 @@ export default function App() {
         <div className="tally-list">
           <span className="tally-chip">ACTIVE MODELS</span>
           {(telemetry?.modelTallies || []).length === 0 && (
-            <span style={{ color: '#7ea2c7' }}>0 active workers in current folder</span>
+            <span style={{ color: 'var(--text-muted)' }}>0 active workers in current folder</span>
           )}
           {(telemetry?.modelTallies || []).map((t) => (
             <span key={`${t.vendor}-${t.modelLabel}`} className={`tally-chip ${t.vendor}`}>
@@ -387,7 +387,7 @@ export default function App() {
         <div className="lcd-speed">
           <div>
             <strong>{telemetry?.totalTokPerSec ?? 0} tok/s</strong>
-            <span style={{ color: '#7cc5de', marginLeft: 8 }}>{telemetry?.totalTpm ?? 0} TPM</span>
+            <span style={{ color: 'var(--text-secondary)', marginLeft: 8 }}>{telemetry?.totalTpm ?? 0} TPM</span>
           </div>
           <Sparkline values={telemetry?.sparklineHistory || []} />
         </div>
@@ -510,7 +510,7 @@ export default function App() {
                         </button>
                       )}
                       <button
-                        className="mini-btn"
+                        className="mini-btn session-open-btn"
                         onClick={(e) => {
                           e.stopPropagation();
                           handleLaunch(s.vendor, s.id, false, matchTitle);
@@ -916,7 +916,7 @@ export default function App() {
             <section className={`embed-pane ${layoutMode === 'chat' ? 'full' : ''}`}>
               <div className="embed-toolbar">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span className="vendor-tag antigravity">DESKTOP DOCK</span>
+                  <span className="tally-chip">Desktop Dock</span>
                   {(['claude', 'codex', 'antigravity'] as const).map((v) => (
                     <button
                       key={v}
@@ -1228,8 +1228,8 @@ function Sparkline({ values }: { values: number[] }) {
     })
     .join(' ');
   return (
-    <svg width={w} height={h} style={{ background: '#050b12', borderRadius: 4, border: '1px solid #1f3b57' }}>
-      <polyline fill="none" stroke="#38e8ff" strokeWidth="1.8" points={pts} />
+    <svg width={w} height={h} style={{ background: 'var(--bg-card-inner)', borderRadius: 4, border: '1px solid var(--border-bevel)' }}>
+      <polyline fill="none" stroke="var(--accent-cyan)" strokeWidth="1.8" points={pts} />
     </svg>
   );
 }
@@ -1251,13 +1251,13 @@ function Oscilloscope({ values }: { values: number[] }) {
       style={{
         width: '100%',
         height: 84,
-        background: '#060d16',
+        background: 'var(--bg-card-inner)',
         border: '1px solid var(--border-bevel)',
         borderRadius: 8
       }}
     >
-      <line x1="0" y1={h / 2} x2={w} y2={h / 2} stroke="#172a3f" strokeDasharray="4 4" />
-      <polyline fill="none" stroke="#38e8ff" strokeWidth="2.4" points={pts} />
+      <line x1="0" y1={h / 2} x2={w} y2={h / 2} stroke="var(--border-bevel)" strokeDasharray="4 4" />
+      <polyline fill="none" stroke="var(--accent-cyan)" strokeWidth="2.4" points={pts} />
     </svg>
   );
 }
