@@ -1,20 +1,14 @@
-import { spawn, ChildProcess } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { shell } from 'electron';
 import type { HubConfig, LaunchRequest, LaunchResult } from '../shared/types';
-import { EmbeddedViewManager } from './embeddedViewManager';
-
-interface ManagedAgyTunnel {
-  proc: ChildProcess;
-  projectPath: string;
-  url: string;
-}
+import { DesktopDockManager } from './desktopDockManager';
+import { findAntigravityDesktopExe } from './resolveEnvironment';
 
 export class AgentLauncher {
-  private embedManager: EmbeddedViewManager;
-  private agyTunnels = new Map<string, ManagedAgyTunnel>();
+  private dockManager: DesktopDockManager;
 
-  constructor(embedManager: EmbeddedViewManager) {
-    this.embedManager = embedManager;
+  constructor(dockManager: DesktopDockManager) {
+    this.dockManager = dockManager;
   }
 
   public async launch(req: LaunchRequest, config: HubConfig): Promise<LaunchResult> {
@@ -30,7 +24,7 @@ export class AgentLauncher {
   private async launchClaude(req: LaunchRequest, config: HubConfig): Promise<LaunchResult> {
     const agentCfg = config.agents.claude;
 
-    // Verified claude:// routes from Claude Desktop app.asar protocol handler
+    // Prefer native Claude Desktop deep links (claude://) and dock the desktop window
     if (agentCfg.protocolRegistered || agentCfg.launchMode === 'deeplink') {
       let deepLink: string;
       if (req.sessionId) {
@@ -47,27 +41,50 @@ export class AgentLauncher {
         deepLink = `claude://code/new?${params.toString()}`;
       }
 
-      await shell.openExternal(deepLink);
-      return {
-        ok: true,
-        mode: 'deeplink',
-        message: `Opened Claude Desktop (${deepLink})`
-      };
+      try {
+        await shell.openExternal(deepLink);
+        const dockStatus = await this.dockManager.dockVendor('claude', 12, 400);
+        return {
+          ok: true,
+          mode: 'desktop-dock',
+          dockedVendor: 'claude',
+          sessionId: req.sessionId,
+          message: dockStatus.attached
+            ? `Opened Claude Desktop & docked in split view (${deepLink})`
+            : `Opened Claude Desktop (${deepLink})`
+        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return {
+          ok: false,
+          mode: 'deeplink',
+          message: `Failed to open Claude Desktop (${deepLink}): ${msg}`
+        };
+      }
     }
 
+    // Visible interactive terminal fallback if Claude Desktop isn't installed
     if (agentCfg.binaryPath) {
-      const args = req.sessionId ? ['--desktop', '--resume', req.sessionId] : ['--desktop'];
-      const child = spawn(agentCfg.binaryPath, args, {
-        cwd: req.projectPath,
-        detached: true,
-        stdio: 'ignore',
-        shell: process.platform === 'win32' && agentCfg.binaryPath.endsWith('.cmd')
-      });
-      child.unref();
+      const cliArgs = req.sessionId ? ['--resume', req.sessionId] : [];
+      if (process.platform === 'win32') {
+        const child = spawn('cmd.exe', ['/c', 'start', '""', agentCfg.binaryPath, ...cliArgs], {
+          cwd: req.projectPath,
+          detached: true,
+          stdio: 'ignore'
+        });
+        child.unref();
+      } else {
+        const child = spawn(agentCfg.binaryPath, cliArgs, {
+          cwd: req.projectPath,
+          detached: true,
+          stdio: 'ignore'
+        });
+        child.unref();
+      }
       return {
         ok: true,
         mode: 'cli',
-        message: `Launched Claude CLI with --desktop in ${req.projectPath}`
+        message: `Launched Claude CLI in ${req.projectPath}`
       };
     }
 
@@ -81,8 +98,7 @@ export class AgentLauncher {
   private async launchCodex(req: LaunchRequest, config: HubConfig): Promise<LaunchResult> {
     const agentCfg = config.agents.codex;
 
-    // Verified codex:// routes from OpenAI.Codex early-bootstrap route parser
-    // Note: parser does NOT accept ?model= or ?window=new
+    // Prefer native Codex Desktop deep links (codex://) and dock ChatGPT.exe/Codex Desktop
     if (agentCfg.protocolRegistered || agentCfg.launchMode === 'deeplink') {
       let deepLink: string;
       if (req.sessionId) {
@@ -99,23 +115,46 @@ export class AgentLauncher {
         deepLink = `codex://threads/new?${params.toString()}`;
       }
 
-      await shell.openExternal(deepLink);
-      return {
-        ok: true,
-        mode: 'deeplink',
-        message: `Opened Codex Desktop (${deepLink})`
-      };
+      try {
+        await shell.openExternal(deepLink);
+        const dockStatus = await this.dockManager.dockVendor('codex', 12, 400);
+        return {
+          ok: true,
+          mode: 'desktop-dock',
+          dockedVendor: 'codex',
+          sessionId: req.sessionId,
+          message: dockStatus.attached
+            ? `Opened Codex Desktop & docked in split view (${deepLink})`
+            : `Opened Codex Desktop (${deepLink})`
+        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return {
+          ok: false,
+          mode: 'deeplink',
+          message: `Failed to open Codex Desktop (${deepLink}): ${msg}`
+        };
+      }
     }
 
+    // Visible interactive terminal fallback if Codex Desktop isn't installed
     if (agentCfg.binaryPath) {
-      const args = req.sessionId ? ['resume', req.sessionId] : ['-C', req.projectPath];
-      const child = spawn(agentCfg.binaryPath, args, {
-        cwd: req.projectPath,
-        detached: true,
-        stdio: 'ignore',
-        shell: process.platform === 'win32'
-      });
-      child.unref();
+      const cliArgs = req.sessionId ? ['resume', req.sessionId] : ['-C', req.projectPath];
+      if (process.platform === 'win32') {
+        const child = spawn('cmd.exe', ['/c', 'start', '""', agentCfg.binaryPath, ...cliArgs], {
+          cwd: req.projectPath,
+          detached: true,
+          stdio: 'ignore'
+        });
+        child.unref();
+      } else {
+        const child = spawn(agentCfg.binaryPath, cliArgs, {
+          cwd: req.projectPath,
+          detached: true,
+          stdio: 'ignore'
+        });
+        child.unref();
+      }
       return {
         ok: true,
         mode: 'cli',
@@ -132,98 +171,90 @@ export class AgentLauncher {
 
   private async launchAntigravity(req: LaunchRequest, config: HubConfig): Promise<LaunchResult> {
     const agentCfg = config.agents.antigravity;
-    const tunnelKey = `${req.projectPath}::${req.sessionId || 'latest'}`;
-    const existing = this.agyTunnels.get(tunnelKey);
-    if (existing && !existing.proc.killed && existing.url) {
-      this.embedManager.loadUrl(existing.url);
+    const desktopExe = findAntigravityDesktopExe();
+
+    // 1. Always prefer the real installed Antigravity Desktop app & dock it into split view
+    if (desktopExe || agentCfg.protocolRegistered) {
+      try {
+        // First try docking if Antigravity Desktop is already open
+        let dockStatus = await this.dockManager.dockVendor('antigravity', 0, 0);
+
+        if (!dockStatus.attached) {
+          // Launch installed Antigravity Desktop app
+          if (desktopExe) {
+            const child = spawn(desktopExe, req.projectPath ? [req.projectPath] : [], {
+              cwd: req.projectPath || undefined,
+              detached: true,
+              stdio: 'ignore'
+            });
+            child.unref();
+          } else {
+            await shell.openExternal('antigravity://');
+          }
+          dockStatus = await this.dockManager.dockVendor('antigravity', 14, 450);
+        } else if (desktopExe && !req.sessionId && req.projectPath) {
+          // Already docked & user clicked "+ Antigravity" for a workspace — pass folder to focus/open workspace
+          const child = spawn(desktopExe, [req.projectPath], {
+            cwd: req.projectPath,
+            detached: true,
+            stdio: 'ignore'
+          });
+          child.unref();
+          dockStatus = await this.dockManager.dockVendor('antigravity', 4, 300);
+        }
+
+        return {
+          ok: true,
+          mode: 'desktop-dock',
+          dockedVendor: 'antigravity',
+          sessionId: req.sessionId,
+          message: dockStatus.attached
+            ? `Docked installed Antigravity Desktop in split view (${dockStatus.windowTitle || 'Antigravity'})`
+            : `Launched installed Antigravity Desktop app.`
+        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return {
+          ok: false,
+          mode: 'desktop-dock',
+          message: `Failed to launch/dock Antigravity Desktop: ${msg}`
+        };
+      }
+    }
+
+    // 2. Fallback: open visible terminal with agy CLI if Antigravity Desktop is not installed
+    if (agentCfg.binaryPath) {
+      const cliArgs = req.sessionId ? ['--conversation', req.sessionId] : [];
+      if (process.platform === 'win32') {
+        const child = spawn('cmd.exe', ['/c', 'start', '""', agentCfg.binaryPath, ...cliArgs], {
+          cwd: req.projectPath,
+          detached: true,
+          stdio: 'ignore'
+        });
+        child.unref();
+      } else {
+        const child = spawn(agentCfg.binaryPath, cliArgs, {
+          cwd: req.projectPath,
+          detached: true,
+          stdio: 'ignore'
+        });
+        child.unref();
+      }
       return {
         ok: true,
-        mode: 'embedded-rc',
-        embeddedUrl: existing.url,
-        message: 'Reused active Antigravity Remote Control tunnel inside OmniTool.'
+        mode: 'cli',
+        message: `Antigravity Desktop not found; launched agy CLI in ${req.projectPath}`
       };
     }
 
-    if (!agentCfg.binaryPath) {
-      const fallbackUrl = 'https://antigravity.google.com';
-      this.embedManager.loadUrl(fallbackUrl);
-      return {
-        ok: true,
-        mode: 'embedded-rc',
-        embeddedUrl: fallbackUrl,
-        message: 'agy CLI binary not configured; opened antigravity.google.com dashboard in embedded view.'
-      };
-    }
-
-    const args = ['--remote-control'];
-    if (req.sessionId) {
-      args.push('--conversation', req.sessionId);
-    }
-
-    return new Promise<LaunchResult>((resolve) => {
-      let settled = false;
-      let combinedOutput = '';
-
-      const proc = spawn(agentCfg.binaryPath!, args, {
-        cwd: req.projectPath,
-        stdio: ['pipe', 'pipe', 'pipe'],
-        windowsHide: true
-      });
-
-      const checkOutputForUrl = (chunk: Buffer) => {
-        combinedOutput += chunk.toString('utf8');
-        const match = combinedOutput.match(/https:\/\/antigravity\.google\.com\/r\/[^\s"'<>]+/i);
-        if (match && !settled) {
-          settled = true;
-          const url = match[0];
-          this.agyTunnels.set(tunnelKey, { proc, projectPath: req.projectPath, url });
-          this.embedManager.loadUrl(url);
-          resolve({
-            ok: true,
-            mode: 'embedded-rc',
-            embeddedUrl: url,
-            message: `Connected Antigravity session in embedded WebContentsView (${url})`
-          });
-        }
-      };
-
-      proc.stdout?.on('data', checkOutputForUrl);
-      proc.stderr?.on('data', checkOutputForUrl);
-
-      proc.on('error', (err) => {
-        if (!settled) {
-          settled = true;
-          resolve({
-            ok: false,
-            mode: 'embedded-rc',
-            message: `Failed to start agy --remote-control: ${err.message}`
-          });
-        }
-      });
-
-      // Fallback timeout if CLI already uses daemon dashboard or waits on login
-      setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          const fallbackUrl = 'https://antigravity.google.com';
-          this.embedManager.loadUrl(fallbackUrl);
-          resolve({
-            ok: true,
-            mode: 'embedded-rc',
-            embeddedUrl: fallbackUrl,
-            message: 'Started agy --remote-control; opened antigravity.google.com in embedded view.'
-          });
-        }
-      }, 6500);
-    });
+    return {
+      ok: false,
+      mode: 'desktop-dock',
+      message: 'Antigravity Desktop app and agy CLI were not found on this machine.'
+    };
   }
 
   public shutdownAll(): void {
-    for (const tunnel of this.agyTunnels.values()) {
-      try {
-        tunnel.proc.kill();
-      } catch {}
-    }
-    this.agyTunnels.clear();
+    // Nothing to kill — installed desktop apps keep running safely when OmniTool exits
   }
 }

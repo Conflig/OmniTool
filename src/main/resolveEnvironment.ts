@@ -7,8 +7,18 @@ import { app } from 'electron';
 import type { DiscoveredEnvironment } from '../shared/types';
 import type { UserConfigOverrides } from './typesInternal';
 
+export function stripExtendedWinPrefix(p: string): string {
+  let cleaned = (p || '').trim();
+  if (cleaned.startsWith('\\\\?\\UNC\\')) {
+    cleaned = '\\\\' + cleaned.slice(8);
+  } else if (cleaned.startsWith('\\\\?\\')) {
+    cleaned = cleaned.slice(4);
+  }
+  return cleaned;
+}
+
 export function normalizeFsPath(p: string): string {
-  const resolved = path.resolve(p);
+  const resolved = path.resolve(stripExtendedWinPrefix(p));
   return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
@@ -63,10 +73,48 @@ export function findLatestVersionedSqlite(dir: string, prefix: string): string |
 async function isProtocolRegistered(scheme: string): Promise<boolean> {
   try {
     const info = await app.getApplicationInfoForProtocol(`${scheme}://`);
-    return Boolean(info && (info.name || info.path));
+    if (info && (info.name || info.path)) return true;
   } catch {
-    return false;
+    // Electron often returns empty/throws for Windows MSIX/Store URL protocol handlers
   }
+
+  if (process.platform === 'win32') {
+    for (const key of [`HKCU\\Software\\Classes\\${scheme}`, `HKCR\\${scheme}`]) {
+      try {
+        const out = execFileSync('reg.exe', ['query', key], {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore']
+        });
+        if (/URL Protocol/i.test(out)) return true;
+      } catch {}
+    }
+  }
+  return false;
+}
+
+export function findAntigravityDesktopExe(): string | null {
+  if (process.platform !== 'win32') return null;
+
+  // 1. Check registered antigravity:// protocol command
+  for (const key of [
+    'HKCU\\Software\\Classes\\antigravity\\shell\\open\\command',
+    'HKCR\\antigravity\\shell\\open\\command'
+  ]) {
+    try {
+      const out = execFileSync('reg.exe', ['query', key, '/ve'], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore']
+      });
+      const match = out.match(/"([^"]+Antigravity\.exe)"/i);
+      if (match && fs.existsSync(match[1])) return match[1];
+    } catch {}
+  }
+
+  // 2. Standard per-user install location
+  const localAppData = process.env.LOCALAPPDATA || '';
+  const standardPath = path.join(localAppData, 'Programs', 'antigravity', 'Antigravity.exe');
+  if (localAppData && fs.existsSync(standardPath)) return standardPath;
+  return null;
 }
 
 function isLinkOrJunction(targetPath: string): boolean {
@@ -82,13 +130,14 @@ function collectCandidateProjects(claudeHome: string, codexStateDb: string | nul
   const seen = new Map<string, string>();
   const addPath = (raw: unknown) => {
     if (typeof raw !== 'string' || !raw.trim()) return;
-    let cleaned = raw.trim();
+    let cleaned = stripExtendedWinPrefix(raw);
     if (cleaned.startsWith('file:///')) {
       try {
         cleaned = decodeURIComponent(cleaned.replace(/^file:\/\/\//, ''));
         if (process.platform !== 'win32' && !cleaned.startsWith('/')) cleaned = '/' + cleaned;
       } catch {}
     }
+    cleaned = stripExtendedWinPrefix(cleaned);
     try {
       if (fs.existsSync(cleaned) && fs.statSync(cleaned).isDirectory()) {
         const key = normalizeFsPath(cleaned);

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   DiscoveredEnvironment,
+  DockStatus,
   HubConfig,
   ProjectDocsPayload,
   TelemetrySnapshot,
@@ -30,11 +31,17 @@ export default function App() {
   const [editingAgentsMd, setEditingAgentsMd] = useState(false);
   const [agentsMdDraft, setAgentsMdDraft] = useState('');
 
-  // Embedded WebContentsView URL
-  const [embedUrl, setEmbedUrl] = useState('https://antigravity.google.com');
+  // Native Desktop App Dock State
+  const [dockStatus, setDockStatus] = useState<DockStatus>({
+    vendor: null,
+    attached: false,
+    windowTitle: null,
+    message: 'Select Claude, Codex, or Antigravity to dock its installed desktop app here.'
+  });
+  const [selectedSessionKey, setSelectedSessionKey] = useState<string | null>(null);
   const embedSlotRef = useRef<HTMLDivElement | null>(null);
 
-  // Modals (note: native WebContentsView hides automatically while any modal is open)
+  // Modals (note: docked desktop app parks behind OmniTool while any modal is open)
   const [showSetupModal, setShowSetupModal] = useState(false);
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
   const [newProjName, setNewProjName] = useState('');
@@ -57,10 +64,17 @@ export default function App() {
       }
     });
 
-    const unsub = window.omniTool.onTelemetry((snap) => {
+    const unsubTelemetry = window.omniTool.onTelemetry((snap) => {
       setTelemetry(snap);
     });
-    return unsub;
+    const unsubDock = window.omniTool.onDockStatus((status) => {
+      setDockStatus(status);
+    });
+    window.omniTool.getDockStatus().then(setDockStatus).catch(() => {});
+    return () => {
+      unsubTelemetry();
+      unsubDock();
+    };
   }, []);
 
   const activeProject = useMemo(() => {
@@ -118,7 +132,13 @@ export default function App() {
       setShowNewProjectModal(true);
       return;
     }
-    setStatusBanner(`Launching ${vendor.toUpperCase()} in ${activeProject.rootPath}...`);
+    if (sessionId) {
+      setSelectedSessionKey(`${vendor}-${sessionId}`);
+    }
+    if (layoutMode === 'workspace') {
+      setLayoutMode('split');
+    }
+    setStatusBanner(`Opening ${vendor.toUpperCase()} Desktop in ${activeProject.rootPath}...`);
     const res = await window.omniTool.launchAgent({
       vendor,
       projectPath: activeProject.rootPath,
@@ -126,9 +146,24 @@ export default function App() {
       reviewMode
     });
     setStatusBanner(res.message);
-    if (res.mode === 'embedded-rc' && res.embeddedUrl) {
-      setEmbedUrl(res.embeddedUrl);
-      if (layoutMode === 'workspace') setLayoutMode('split');
+  };
+
+  const handleDockVendorOnly = async (vendor: VendorId) => {
+    if (layoutMode === 'workspace') {
+      setLayoutMode('split');
+    }
+    setStatusBanner(`Docking installed ${vendor.toUpperCase()} Desktop app...`);
+    const status = await window.omniTool.dockDesktopApp(vendor);
+    setDockStatus(status);
+    setStatusBanner(status.message);
+  };
+
+  const handleUndockAndClose = async (closePane: boolean) => {
+    const status = await window.omniTool.undockDesktopApp(true);
+    setDockStatus(status);
+    setStatusBanner(status.message);
+    if (closePane) {
+      setLayoutMode('workspace');
     }
   };
 
@@ -257,22 +292,22 @@ export default function App() {
               Workspace
             </button>
             <button className={layoutMode === 'split' ? 'active' : ''} onClick={() => setLayoutMode('split')}>
-              Split + Embedded Agy
+              Split + Desktop App
             </button>
             <button className={layoutMode === 'chat' ? 'active' : ''} onClick={() => setLayoutMode('chat')}>
-              Full Embedded
+              Full Desktop App
             </button>
           </div>
 
           <button className="gel-btn gel-claude" onClick={() => handleLaunch('claude')}>
-            <span>+ Claude ↗</span>
+            <span>+ Claude ◫</span>
             <span className="gel-quota-pill">
               {q?.claude.fiveHour.available ? `${q.claude.fiveHour.usedPercent}%` : 'Desktop'}
             </span>
           </button>
 
           <button className="gel-btn gel-codex" onClick={() => handleLaunch('codex')}>
-            <span>+ Codex ↗</span>
+            <span>+ Codex ◫</span>
             <span className="gel-quota-pill">
               {q?.codex.fiveHour.available ? `${q.codex.fiveHour.usedPercent}%` : 'Desktop'}
             </span>
@@ -281,7 +316,7 @@ export default function App() {
           <button className="gel-btn gel-agy" onClick={() => handleLaunch('antigravity')}>
             <span>+ Antigravity ◫</span>
             <span className="gel-quota-pill">
-              {q?.antigravity.geminiFiveHour.available ? `${q.antigravity.geminiFiveHour.usedPercent}%` : 'Embed'}
+              {q?.antigravity.geminiFiveHour.available ? `${q.antigravity.geminiFiveHour.usedPercent}%` : 'Desktop'}
             </span>
           </button>
         </div>
@@ -349,41 +384,58 @@ export default function App() {
                 <b>+ Antigravity</b> above to start one rooted here.
               </div>
             )}
-            {filteredSessions.map((s) => (
-              <div key={`${s.vendor}-${s.id}`} className="session-card">
-                <div className="session-card-title">
-                  <span>{s.title}</span>
-                  <span style={{ color: s.status === 'working' ? '#26e3a6' : 'var(--text-muted)' }}>●</span>
-                </div>
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <span className={`vendor-tag ${s.vendor}`}>{s.vendor}</span>
-                  <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{s.model}</span>
-                  {s.tokPerSec > 0 && (
-                    <span style={{ fontSize: 11, color: 'var(--accent-cyan)', fontFamily: 'Consolas, monospace' }}>
-                      {s.tokPerSec} tok/s ({s.speedKind})
-                    </span>
-                  )}
-                </div>
-                <div className="session-activity">{s.lastActivity}</div>
-                <div className="session-footer">
-                  <span>{new Date(s.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                  <div style={{ display: 'flex', gap: 5 }}>
-                    {s.vendor === 'codex' && (
+            {filteredSessions.map((s) => {
+              const cardKey = `${s.vendor}-${s.id}`;
+              return (
+                <div
+                  key={cardKey}
+                  className={`session-card clickable ${selectedSessionKey === cardKey ? 'selected' : ''}`}
+                  onClick={() => handleLaunch(s.vendor, s.id)}
+                  title={`Open & dock this ${s.vendor} chat in its installed desktop app`}
+                >
+                  <div className="session-card-title">
+                    <span>{s.title}</span>
+                    <span style={{ color: s.status === 'working' ? '#26e3a6' : 'var(--text-muted)' }}>●</span>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <span className={`vendor-tag ${s.vendor}`}>{s.vendor}</span>
+                    <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{s.model}</span>
+                    {s.tokPerSec > 0 && (
+                      <span style={{ fontSize: 11, color: 'var(--accent-cyan)', fontFamily: 'Consolas, monospace' }}>
+                        {s.tokPerSec} tok/s ({s.speedKind})
+                      </span>
+                    )}
+                  </div>
+                  <div className="session-activity">{s.lastActivity}</div>
+                  <div className="session-footer">
+                    <span>{new Date(s.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                    <div style={{ display: 'flex', gap: 5 }}>
+                      {s.vendor === 'codex' && (
+                        <button
+                          className="mini-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleLaunch('codex', s.id, true);
+                          }}
+                          title="Open Codex Desktop directly in Last-Turn Diff Review mode"
+                        >
+                          Diff ↗
+                        </button>
+                      )}
                       <button
                         className="mini-btn"
-                        onClick={() => handleLaunch('codex', s.id, true)}
-                        title="Open Codex Desktop directly in Last-Turn Diff Review mode"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleLaunch(s.vendor, s.id);
+                        }}
                       >
-                        Diff ↗
+                        Open &amp; Dock ◫
                       </button>
-                    )}
-                    <button className="mini-btn" onClick={() => handleLaunch(s.vendor, s.id)}>
-                      {s.vendor === 'antigravity' ? 'Embed ◫' : 'Resume ↗'}
-                    </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="sidebar-footer">
@@ -766,34 +818,69 @@ export default function App() {
             </main>
           )}
 
-          {/* Embedded Electron WebContentsView Host Panel (Antigravity Remote Control) */}
+          {/* Native Installed Desktop App Dock Pane */}
           {(layoutMode === 'split' || layoutMode === 'chat') && (
             <section className={`embed-pane ${layoutMode === 'chat' ? 'full' : ''}`}>
               <div className="embed-toolbar">
-                <span className="vendor-tag antigravity">WebContentsView</span>
-                <input
-                  className="embed-url-input"
-                  value={embedUrl}
-                  onChange={(e) => setEmbedUrl(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') window.omniTool.loadEmbedUrl(embedUrl);
-                  }}
-                />
-                <button className="mini-btn" onClick={() => window.omniTool.loadEmbedUrl(embedUrl)}>
-                  Go
-                </button>
-                <button className="mini-btn" onClick={() => window.omniTool.reloadEmbed()}>
-                  ↻
-                </button>
-                <button className="mini-btn" onClick={() => window.omniTool.openEmbedExternal()}>
-                  Browser ↗
-                </button>
-                <button className="mini-btn" onClick={() => setLayoutMode('workspace')}>
-                  ✕
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span className="vendor-tag antigravity">DESKTOP DOCK</span>
+                  {(['claude', 'codex', 'antigravity'] as const).map((v) => (
+                    <button
+                      key={v}
+                      className={`mini-btn ${dockStatus.vendor === v ? 'dock-active' : ''}`}
+                      onClick={() => handleDockVendorOnly(v)}
+                      title={`Dock installed ${v} desktop app window into this split pane`}
+                    >
+                      {v === 'claude' ? 'Claude' : v === 'codex' ? 'Codex' : 'Antigravity'}
+                    </button>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                  {dockStatus.vendor && (
+                    <button
+                      className="mini-btn"
+                      onClick={() => handleDockVendorOnly(dockStatus.vendor!)}
+                      title="Re-align docked desktop window to this slot"
+                    >
+                      ↻ Sync
+                    </button>
+                  )}
+                  <button
+                    className="mini-btn"
+                    onClick={() => handleUndockAndClose(false)}
+                    title="Pop desktop app back out to its own independent window"
+                  >
+                    Pop Out ↗
+                  </button>
+                  <button
+                    className="mini-btn"
+                    onClick={() => handleUndockAndClose(true)}
+                    title="Close split view and release docked window"
+                  >
+                    ✕
+                  </button>
+                </div>
               </div>
               <div ref={embedSlotRef} className="embed-slot">
-                <span>Embedded Chromium WebContentsView Surface (persist:antigravity)</span>
+                <div className="dock-placeholder">
+                  <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-primary)', marginBottom: 6 }}>
+                    Native Installed Desktop App Dock
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 14, maxWidth: 360 }}>
+                    {dockStatus.message}
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+                    <button className="gel-btn gel-claude" onClick={() => handleLaunch('claude')}>
+                      Launch &amp; Dock Claude
+                    </button>
+                    <button className="gel-btn gel-codex" onClick={() => handleLaunch('codex')}>
+                      Launch &amp; Dock Codex
+                    </button>
+                    <button className="gel-btn gel-agy" onClick={() => handleLaunch('antigravity')}>
+                      Launch &amp; Dock Antigravity
+                    </button>
+                  </div>
+                </div>
               </div>
             </section>
           )}
@@ -904,7 +991,7 @@ export default function App() {
                 </div>
                 <div>
                   <b>Antigravity:</b>{' '}
-                  {env?.antigravity.protocolRegistered ? 'antigravity://' : 'Embedded WebContentsView (--remote-control)'}{' '}
+                  {env?.antigravity.protocolRegistered ? 'antigravity:// Desktop Ready' : 'No antigravity://'}{' '}
                   • CLI: {env?.antigravity.binary || 'not found'}
                 </div>
               </div>

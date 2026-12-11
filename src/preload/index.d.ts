@@ -1,11 +1,13 @@
 import type {
   DiscoveredEnvironment,
+  DockStatus,
   EmbedBoundsPayload,
   HubConfig,
   LaunchRequest,
   LaunchResult,
   ProjectDocsPayload,
-  TelemetrySnapshot
+  TelemetrySnapshot,
+  VendorId
 } from '../shared/types';
 
 export interface OmniToolBridge {
@@ -35,9 +37,10 @@ export interface OmniToolBridge {
   linkGlobalSkills: (dir: string) => Promise<{ ok: boolean; details: string[] }>;
   launchAgent: (req: LaunchRequest) => Promise<LaunchResult>;
   setEmbedBounds: (bounds: EmbedBoundsPayload) => Promise<void>;
-  loadEmbedUrl: (url: string) => Promise<{ url: string }>;
-  reloadEmbed: () => Promise<void>;
-  openEmbedExternal: () => Promise<void>;
+  dockDesktopApp: (vendor: VendorId) => Promise<DockStatus>;
+  undockDesktopApp: (restoreRect?: boolean) => Promise<DockStatus>;
+  getDockStatus: () => Promise<DockStatus>;
+  onDockStatus: (cb: (status: DockStatus) => void) => () => void;
   refreshQuotas: () => Promise<TelemetrySnapshot>;
   openPathInExplorer: (targetPath: string) => Promise<void>;
   onTelemetry: (cb: (snap: TelemetrySnapshot) => void) => () => void;

@@ -39,6 +39,32 @@ export async function loadOrCreateDefaultConfig(): Promise<{ config: HubConfig; 
   if (!isFirstRun && fs.existsSync(configPath)) {
     try {
       const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8')) as HubConfig;
+      // Auto-heal stale protocolRegistered/launchMode (e.g. MSIX protocols previously missed)
+      const liveEnv = await discoverEnvironment(configPath, {
+        claudeBin: parsed.agents?.claude?.binaryPath,
+        codexBin: parsed.agents?.codex?.binaryPath,
+        agyBin: parsed.agents?.antigravity?.binaryPath,
+        claudeDir: parsed.agents?.claude?.dataDir,
+        codexDir: parsed.agents?.codex?.dataDir,
+        agyDir: parsed.agents?.antigravity?.dataDir
+      });
+      let healed = false;
+      for (const vendor of ['claude', 'codex', 'antigravity'] as const) {
+        const entry = parsed.agents?.[vendor];
+        const liveProto = liveEnv[vendor].protocolRegistered;
+        if (entry && liveProto && !entry.protocolRegistered) {
+          entry.protocolRegistered = true;
+          entry.launchMode = 'deeplink';
+          healed = true;
+        }
+        if (entry && !entry.binaryPath && liveEnv[vendor].binary) {
+          entry.binaryPath = liveEnv[vendor].binary;
+          healed = true;
+        }
+      }
+      if (healed) {
+        saveHubConfig(parsed);
+      }
       return { config: parsed, isFirstRun: false, configPath };
     } catch {
       // Fall back to fresh discovery if corrupted

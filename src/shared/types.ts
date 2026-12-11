@@ -174,10 +174,18 @@ export interface LaunchRequest {
 
 export interface LaunchResult {
   ok: boolean;
-  mode: 'deeplink' | 'embedded-rc' | 'cli';
+  mode: 'deeplink' | 'desktop-dock' | 'embedded-rc' | 'cli';
   message: string;
   embeddedUrl?: string;
+  dockedVendor?: VendorId;
   sessionId?: string;
+}
+
+export interface DockStatus {
+  vendor: VendorId | null;
+  attached: boolean;
+  windowTitle: string | null;
+  message: string;
 }
 
 export interface EmbedBoundsPayload {

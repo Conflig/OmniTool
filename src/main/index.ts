@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
-import type { EmbedBoundsPayload, HubConfig, LaunchRequest, ProjectItem } from '../shared/types';
+import type { EmbedBoundsPayload, HubConfig, LaunchRequest, ProjectItem, VendorId } from '../shared/types';
 import {
   linkSharedGlobalSkills,
   loadOrCreateDefaultConfig,
@@ -10,7 +10,7 @@ import {
   scaffoldProjectDocsIfMissing
 } from './configStore';
 import { discoverEnvironment } from './resolveEnvironment';
-import { EmbeddedViewManager } from './embeddedViewManager';
+import { DesktopDockManager } from './desktopDockManager';
 import { AgentLauncher } from './agentLauncher';
 import { TelemetryEngine } from './telemetry/telemetryEngine';
 
@@ -18,7 +18,7 @@ let mainWindow: BrowserWindow | null = null;
 let currentConfig: HubConfig;
 let isFirstRunFlag = false;
 let currentConfigPath = '';
-let embedManager: EmbeddedViewManager | null = null;
+let dockManager: DesktopDockManager | null = null;
 let agentLauncher: AgentLauncher | null = null;
 const telemetryEngine = new TelemetryEngine();
 let pollTimer: NodeJS.Timeout | null = null;
@@ -45,8 +45,13 @@ async function createWindow(): Promise<void> {
     }
   });
 
-  embedManager = new EmbeddedViewManager(mainWindow);
-  agentLauncher = new AgentLauncher(embedManager);
+  dockManager = new DesktopDockManager(mainWindow);
+  dockManager.onStatusChange((status) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('hub:dock:status', status);
+    }
+  });
+  agentLauncher = new AgentLauncher(dockManager);
 
   if (process.env.ELECTRON_RENDERER_URL) {
     await mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL);
@@ -62,7 +67,8 @@ async function createWindow(): Promise<void> {
 
   mainWindow.on('closed', () => {
     if (pollTimer) clearInterval(pollTimer);
-    embedManager?.destroy();
+    dockManager?.destroy();
+    dockManager = null;
     mainWindow = null;
   });
 }
@@ -199,20 +205,28 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('hub:embed:setBounds', async (_e, bounds: EmbedBoundsPayload) => {
-    embedManager?.applyBounds(bounds);
+    await dockManager?.applyBounds(bounds);
   });
 
-  ipcMain.handle('hub:embed:loadUrl', async (_e, url: string) => {
-    embedManager?.loadUrl(url);
-    return { url };
+  ipcMain.handle('hub:dock:attach', async (_e, vendor: VendorId) => {
+    if (!dockManager) return { vendor: null, attached: false, windowTitle: null, message: 'Dock manager not ready' };
+    return dockManager.dockVendor(vendor, 3, 250);
   });
 
-  ipcMain.handle('hub:embed:reload', async () => {
-    embedManager?.reload();
+  ipcMain.handle('hub:dock:undock', async (_e, restoreRect = true) => {
+    if (!dockManager) return { vendor: null, attached: false, windowTitle: null, message: 'Dock manager not ready' };
+    return dockManager.undock(Boolean(restoreRect));
   });
 
-  ipcMain.handle('hub:embed:openExternal', async () => {
-    embedManager?.openCurrentInBrowser();
+  ipcMain.handle('hub:dock:getStatus', async () => {
+    return (
+      dockManager?.getStatus() || {
+        vendor: null,
+        attached: false,
+        windowTitle: null,
+        message: 'Select Claude, Codex, or Antigravity to dock its installed desktop app here.'
+      }
+    );
   });
 
   ipcMain.handle('hub:quota:refresh', async () => {
@@ -239,6 +253,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('before-quit', () => {
+  dockManager?.destroy();
   agentLauncher?.shutdownAll();
 });
 

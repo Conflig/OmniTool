@@ -1,9 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
+  DockStatus,
   EmbedBoundsPayload,
   HubConfig,
   LaunchRequest,
-  TelemetrySnapshot
+  TelemetrySnapshot,
+  VendorId
 } from '../shared/types';
 
 const omniToolApi = {
@@ -21,9 +23,14 @@ const omniToolApi = {
   linkGlobalSkills: (dir: string) => ipcRenderer.invoke('hub:skills:link', dir),
   launchAgent: (req: LaunchRequest) => ipcRenderer.invoke('hub:agent:launch', req),
   setEmbedBounds: (bounds: EmbedBoundsPayload) => ipcRenderer.invoke('hub:embed:setBounds', bounds),
-  loadEmbedUrl: (url: string) => ipcRenderer.invoke('hub:embed:loadUrl', url),
-  reloadEmbed: () => ipcRenderer.invoke('hub:embed:reload'),
-  openEmbedExternal: () => ipcRenderer.invoke('hub:embed:openExternal'),
+  dockDesktopApp: (vendor: VendorId) => ipcRenderer.invoke('hub:dock:attach', vendor),
+  undockDesktopApp: (restoreRect = true) => ipcRenderer.invoke('hub:dock:undock', restoreRect),
+  getDockStatus: () => ipcRenderer.invoke('hub:dock:getStatus'),
+  onDockStatus: (cb: (status: DockStatus) => void) => {
+    const handler = (_e: unknown, status: DockStatus) => cb(status);
+    ipcRenderer.on('hub:dock:status', handler);
+    return () => ipcRenderer.removeListener('hub:dock:status', handler);
+  },
   refreshQuotas: () => ipcRenderer.invoke('hub:quota:refresh'),
   openPathInExplorer: (targetPath: string) => ipcRenderer.invoke('hub:shell:openPath', targetPath),
   onTelemetry: (cb: (snap: TelemetrySnapshot) => void) => {

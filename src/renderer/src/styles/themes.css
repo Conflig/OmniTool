@@ -411,6 +411,20 @@ button, select, input, textarea {
   border-radius: 8px;
   padding: 10px;
   box-shadow: var(--shadow-panel);
+  transition: border-color 0.14s ease, transform 0.1s ease;
+}
+
+.session-card.clickable {
+  cursor: pointer;
+}
+
+.session-card.clickable:hover {
+  border-color: var(--accent-cyan);
+}
+
+.session-card.selected {
+  border-color: var(--accent-cyan);
+  box-shadow: 0 0 0 1px var(--accent-cyan), var(--shadow-panel);
 }
 
 .session-card-title {
@@ -470,6 +484,13 @@ button, select, input, textarea {
 
 .mini-btn:hover {
   border-color: var(--accent-cyan);
+}
+
+.mini-btn.dock-active {
+  background: rgba(56, 232, 255, 0.2);
+  border-color: var(--accent-cyan);
+  color: var(--accent-cyan);
+  font-weight: 700;
 }
 
 .sidebar-footer {
@@ -711,6 +732,14 @@ button, select, input, textarea {
   align-items: center;
   justify-content: center;
   color: var(--text-muted);
+  padding: 20px;
+  text-align: center;
+}
+
+.dock-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
 
 /* Modal Overlay */
