@@ -168,6 +168,7 @@ export interface LaunchRequest {
   vendor: VendorId;
   projectPath: string;
   sessionId?: string;
+  sessionTitle?: string;
   prompt?: string;
   reviewMode?: boolean;
 }

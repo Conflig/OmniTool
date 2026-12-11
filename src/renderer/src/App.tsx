@@ -127,7 +127,7 @@ export default function App() {
     setEditingAgentsMd(false);
   };
 
-  const handleLaunch = async (vendor: VendorId, sessionId?: string, reviewMode?: boolean) => {
+  const handleLaunch = async (vendor: VendorId, sessionId?: string, reviewMode?: boolean, sessionTitle?: string) => {
     if (!activeProject) {
       setShowNewProjectModal(true);
       return;
@@ -138,11 +138,16 @@ export default function App() {
     if (layoutMode === 'workspace') {
       setLayoutMode('split');
     }
-    setStatusBanner(`Opening ${vendor.toUpperCase()} Desktop in ${activeProject.rootPath}...`);
+    setStatusBanner(
+      sessionTitle
+        ? `Opening "${sessionTitle}" in ${vendor.toUpperCase()} Desktop...`
+        : `Opening ${vendor.toUpperCase()} Desktop in ${activeProject.rootPath}...`
+    );
     const res = await window.omniTool.launchAgent({
       vendor,
       projectPath: activeProject.rootPath,
       sessionId,
+      sessionTitle,
       reviewMode
     });
     setStatusBanner(res.message);
@@ -390,8 +395,8 @@ export default function App() {
                 <div
                   key={cardKey}
                   className={`session-card clickable ${selectedSessionKey === cardKey ? 'selected' : ''}`}
-                  onClick={() => handleLaunch(s.vendor, s.id)}
-                  title={`Open & dock this ${s.vendor} chat in its installed desktop app`}
+                  onClick={() => handleLaunch(s.vendor, s.id, false, s.title)}
+                  title={`Open & dock "${s.title}" in ${s.vendor} desktop app`}
                 >
                   <div className="session-card-title">
                     <span>{s.title}</span>
@@ -415,7 +420,7 @@ export default function App() {
                           className="mini-btn"
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleLaunch('codex', s.id, true);
+                            handleLaunch('codex', s.id, true, s.title);
                           }}
                           title="Open Codex Desktop directly in Last-Turn Diff Review mode"
                         >
@@ -426,7 +431,7 @@ export default function App() {
                         className="mini-btn"
                         onClick={(e) => {
                           e.stopPropagation();
-                          handleLaunch(s.vendor, s.id);
+                          handleLaunch(s.vendor, s.id, false, s.title);
                         }}
                       >
                         Open &amp; Dock ◫
