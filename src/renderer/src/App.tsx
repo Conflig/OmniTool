@@ -9,6 +9,7 @@ import type {
   VendorId
 } from '@shared/types';
 import { renderMarkdownToHtml } from './utils/markdown';
+import ProjectMindView from './components/ProjectMindView';
 
 type ActiveTab = 'overview' | 'board' | 'thinking' | 'quotas' | 'agents';
 type LayoutMode = 'workspace' | 'split' | 'chat';
@@ -20,6 +21,7 @@ export default function App() {
   const [docs, setDocs] = useState<ProjectDocsPayload | null>(null);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
+  const [thinkingViewMode, setThinkingViewMode] = useState<'mind' | 'cards'>('mind');
   const [layoutMode, setLayoutMode] = useState<LayoutMode>('workspace');
   const [vendorFilter, setVendorFilter] = useState<'all' | VendorId>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -552,7 +554,7 @@ export default function App() {
                   🗂️ Workspace Board.html
                 </button>
                 <button className={`tab-btn ${activeTab === 'thinking' ? 'active' : ''}`} onClick={() => setActiveTab('thinking')}>
-                  🧠 Live Agents &amp; Thinking ({telemetry?.workers.length || 0})
+                  ✦ Project Mind ({telemetry?.workers.length || 0})
                 </button>
                 <button className={`tab-btn ${activeTab === 'quotas' ? 'active' : ''}`} onClick={() => setActiveTab('quotas')}>
                   ⚡ Usage &amp; Quotas
@@ -725,15 +727,32 @@ export default function App() {
                   </div>
                 )}
 
-                {/* TAB 3: LIVE AGENTS & THINKING */}
-                {activeTab === 'thinking' && (
+                {/* TAB 3: PROJECT MIND & LIVE THINKING */}
+                {activeTab === 'thinking' && thinkingViewMode === 'mind' && (
+                  <ProjectMindView
+                    projectName={activeProject?.name || 'OmniTool Project'}
+                    workers={telemetry?.workers || []}
+                    sessions={telemetry?.sessions || []}
+                    totalTokPerSec={telemetry?.totalTokPerSec ?? 0}
+                    totalTpm={telemetry?.totalTpm ?? 0}
+                    onOpenChat={(vendor, sessionId, title) => handleLaunch(vendor, sessionId, false, title)}
+                    onSwitchToCards={() => setThinkingViewMode('cards')}
+                  />
+                )}
+
+                {activeTab === 'thinking' && thinkingViewMode === 'cards' && (
                   <>
                     <div className="y2k-card">
                       <div className="y2k-card-header">
                         <h3>Real-Time Fleet Throughput &amp; Active Model Breakdown</h3>
-                        <span className="vent-slits">
-                          {telemetry?.totalTokPerSec ?? 0} tok/s • {telemetry?.totalTpm ?? 0} TPM
-                        </span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <span className="vent-slits">
+                            {telemetry?.totalTokPerSec ?? 0} tok/s • {telemetry?.totalTpm ?? 0} TPM
+                          </span>
+                          <button className="mini-btn" onClick={() => setThinkingViewMode('mind')}>
+                            ✦ Mind View
+                          </button>
+                        </div>
                       </div>
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
                         {(telemetry?.modelTallies || []).map((m) => (
