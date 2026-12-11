@@ -38,7 +38,7 @@ function cwdToClaudeSlug(cwd: string): string {
 }
 
 export function pollClaudeTelemetry(claudeDataDir: string | null, activeProjectPath: string | null): ClaudeWatchResult {
-  const emptyQuota = {
+  const emptyQuota: ClaudeWatchResult['quota'] = {
     updatedAt: null,
     fiveHour: { label: '5-Hour Session', usedPercent: 0, resetsAtIso: null, available: false },
     sevenDay: { label: '7-Day Rolling', usedPercent: 0, resetsAtIso: null, available: false },

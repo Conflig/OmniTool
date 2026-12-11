@@ -23,7 +23,7 @@ function formatCodexModelLabel(modelId: string): string {
 }
 
 export function pollCodexTelemetry(codexDataDir: string | null, activeProjectPath: string | null): CodexWatchResult {
-  const emptyQuota = {
+  const emptyQuota: CodexWatchResult['quota'] = {
     updatedAt: null,
     planType: null,
     fiveHour: { label: '5-Hour Primary (300m)', usedPercent: 0, resetsAtIso: null, available: false },

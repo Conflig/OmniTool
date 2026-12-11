@@ -4,7 +4,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { app } from 'electron';
-import type { DiscoveredEnvironment, UserConfigOverrides } from './typesInternal';
+import type { DiscoveredEnvironment } from '../shared/types';
+import type { UserConfigOverrides } from './typesInternal';
 
 export function normalizeFsPath(p: string): string {
   const resolved = path.resolve(p);
