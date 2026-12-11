@@ -1,5 +1,5 @@
 export type VendorId = 'claude' | 'codex' | 'antigravity';
-export type ThemeId = 'antigravity' | 'steam' | 'y2k-chrome' | 'dark-slate' | 'y2k-ice';
+export type ThemeId = 'antigravity' | 'vista' | 'y2k-chrome' | 'dark-slate' | 'y2k-ice';
 export type LaunchMode = 'deeplink' | 'embedded-rc' | 'cli';
 
 export interface AgentConfigEntry {

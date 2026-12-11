@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { ActiveWorkerDetail, SessionSummary, VendorId } from '@shared/types';
+import type { ActiveWorkerDetail, SessionSummary, ThemeId, VendorId } from '@shared/types';
 
 type V3 = [number, number, number];
 interface Projected {
@@ -209,6 +209,7 @@ function shortLabel(s: string, max = 28): string {
 
 interface ProjectMindViewProps {
   projectName: string;
+  theme: ThemeId;
   workers: ActiveWorkerDetail[];
   sessions: SessionSummary[];
   totalTokPerSec: number;
@@ -219,6 +220,7 @@ interface ProjectMindViewProps {
 
 export default function ProjectMindView({
   projectName,
+  theme,
   workers,
   sessions,
   totalTokPerSec,
@@ -379,6 +381,7 @@ export default function ProjectMindView({
   const positionedRef = useRef<PositionedNode[]>(positioned);
   const moodRef = useRef(projectMood);
   const projectNameRef = useRef(projectName);
+  const themeRef = useRef<ThemeId>(theme);
 
   useEffect(() => {
     hoveredRef.current = hoveredKey;
@@ -395,6 +398,9 @@ export default function ProjectMindView({
   useEffect(() => {
     projectNameRef.current = projectName;
   }, [projectName]);
+  useEffect(() => {
+    themeRef.current = theme;
+  }, [theme]);
 
   const resetCamera = () => {
     camRef.current.targetYaw = 0.35;
@@ -475,17 +481,69 @@ export default function ProjectMindView({
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Pure obsidian background matching Antigravity theme
-      ctx.fillStyle = '#09090b';
-      ctx.fillRect(0, 0, width, height);
+      const isVista = themeRef.current === 'vista';
+
+      if (isVista) {
+        // Authentic Windows Vista Aurora Wallpaper canvas background
+        const bgGrad = ctx.createLinearGradient(0, 0, width, height);
+        bgGrad.addColorStop(0, '#042732');
+        bgGrad.addColorStop(0.32, '#094e5c');
+        bgGrad.addColorStop(0.64, '#0f7e82');
+        bgGrad.addColorStop(0.86, '#2bb18f');
+        bgGrad.addColorStop(1, '#7ce068');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, width, height);
+
+        // Sweeping luminous Frutiger Aero Aurora Borealis silk ribbons
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const ribbons = [
+          { yBase: height * 0.72, amp: 46, freq: 0.0042, speed: 0.35, rgb: '165,248,108', alpha: 0.22, thick: 54 },
+          { yBase: height * 0.62, amp: 58, freq: 0.0034, speed: -0.26, rgb: '72,235,216', alpha: 0.2, thick: 68 },
+          { yBase: height * 0.34, amp: 38, freq: 0.0048, speed: 0.2, rgb: '58,215,245', alpha: 0.14, thick: 46 }
+        ];
+        for (const rb of ribbons) {
+          ctx.beginPath();
+          for (let x = 0; x <= width; x += 24) {
+            const y =
+              rb.yBase +
+              Math.sin(x * rb.freq + time * rb.speed) * rb.amp -
+              (x / width) * height * 0.18;
+            if (x === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = rgba(rb.rgb, rb.alpha);
+          ctx.lineWidth = rb.thick;
+          ctx.lineCap = 'round';
+          ctx.stroke();
+
+          ctx.strokeStyle = rgba('230,255,235', rb.alpha * 0.55);
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else {
+        // Pure obsidian background matching Antigravity theme
+        ctx.fillStyle = '#09090b';
+        ctx.fillRect(0, 0, width, height);
+      }
 
       // Subtle atmospheric radial vignette behind the core
-      const coreRgb =
-        mood === 'working' ? '245,168,66' : mood === 'waiting' ? '96,210,255' : '212,212,220';
+      const coreRgb = isVista
+        ? mood === 'working'
+          ? '158,250,115'
+          : mood === 'waiting'
+            ? '255,192,74'
+            : '112,242,238'
+        : mood === 'working'
+          ? '245,168,66'
+          : mood === 'waiting'
+            ? '96,210,255'
+            : '212,212,220';
       const bgGlow = ctx.createRadialGradient(cx, cyMid, 0, cx, cyMid, Math.min(width, height) * 0.45);
-      bgGlow.addColorStop(0, rgba(coreRgb, mood === 'working' ? 0.09 : 0.045));
-      bgGlow.addColorStop(0.55, rgba(coreRgb, 0.015));
-      bgGlow.addColorStop(1, 'rgba(9,9,11,0)');
+      bgGlow.addColorStop(0, rgba(coreRgb, isVista ? 0.24 : mood === 'working' ? 0.09 : 0.045));
+      bgGlow.addColorStop(0.55, rgba(coreRgb, isVista ? 0.06 : 0.015));
+      bgGlow.addColorStop(1, isVista ? 'rgba(6,53,66,0)' : 'rgba(9,9,11,0)');
       ctx.fillStyle = bgGlow;
       ctx.fillRect(0, 0, width, height);
 
@@ -505,8 +563,8 @@ export default function ProjectMindView({
           pts.push(project([px, py, pz]));
         }
         tracePath(ctx, pts);
-        ctx.strokeStyle = rgba('212,212,220', rIdx === 0 ? 0.08 : 0.045);
-        ctx.lineWidth = 0.8;
+        ctx.strokeStyle = rgba(isVista ? '210,255,250' : '212,212,220', isVista ? (rIdx === 0 ? 0.2 : 0.12) : rIdx === 0 ? 0.08 : 0.045);
+        ctx.lineWidth = isVista ? 1.0 : 0.8;
         ctx.stroke();
       }
       ctx.restore();

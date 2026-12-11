@@ -348,7 +348,7 @@ export default function App() {
   const q = telemetry?.quotas;
 
   return (
-    <div className="hub-shell" data-theme={config.theme}>
+    <div className="hub-shell" data-theme={(config.theme as string) === 'steam' ? 'antigravity' : config.theme}>
       {/* Top Skin & Mode Strip */}
       <div className="hub-subbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -365,7 +365,7 @@ export default function App() {
           {(
             [
               ['antigravity', 'Antigravity'],
-              ['steam', 'Steam'],
+              ['vista', 'Windows Vista'],
               ['y2k-chrome', 'Y2K Chrome'],
               ['dark-slate', 'Dark Slate'],
               ['y2k-ice', 'Y2K Ice']
@@ -851,6 +851,7 @@ export default function App() {
                 {activeTab === 'thinking' && thinkingViewMode === 'mind' && (
                   <ProjectMindView
                     projectName={activeProject?.name || 'OmniTool Project'}
+                    theme={(config.theme as string) === 'steam' ? 'antigravity' : config.theme}
                     workers={telemetry?.workers || []}
                     sessions={telemetry?.sessions || []}
                     totalTokPerSec={telemetry?.totalTokPerSec ?? 0}
