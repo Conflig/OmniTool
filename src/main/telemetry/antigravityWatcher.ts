@@ -211,8 +211,14 @@ export function pollAntigravityTelemetry(
           }
         }
 
-        const activeNow = isBusy || stepRunning;
-        const status: 'working' | 'waiting' | 'idle' = activeNow ? 'working' : 'idle';
+        const rowStatusStr = String(row.status || '').toUpperCase();
+        const isWaiting =
+          rowStatusStr.includes('WAIT') ||
+          rowStatusStr.includes('ASK') ||
+          rowStatusStr.includes('APPROV') ||
+          rowStatusStr.includes('CONFIRM');
+        const activeNow = (isBusy || stepRunning) && !isWaiting;
+        const status: 'working' | 'waiting' | 'idle' = isWaiting ? 'waiting' : activeNow ? 'working' : 'idle';
         const rawTitle = String(row.title || '').trim();
         const previewSnippet = String(row.preview || '').trim().replace(/\s+/g, ' ').slice(0, 64);
         const existingSession = sessionsMap.get(convId);

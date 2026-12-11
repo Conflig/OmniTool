@@ -77,7 +77,10 @@ export function pollClaudeTelemetry(claudeDataDir: string | null, activeProjectP
   }
 
   // 2. Live PID sessions in ~/.claude/sessions/*.json
-  const liveSessionMap = new Map<string, { pid: number; status: 'working' | 'waiting'; name: string; cwd: string }>();
+  const liveSessionMap = new Map<
+    string,
+    { pid: number; status: 'working' | 'waiting' | 'idle'; name: string; cwd: string; waitingFor?: string }
+  >();
   const sessionsDir = path.join(claudeDataDir, 'sessions');
   if (fs.existsSync(sessionsDir)) {
     try {
@@ -85,11 +88,18 @@ export function pollClaudeTelemetry(claudeDataDir: string | null, activeProjectP
         if (!file.endsWith('.json')) continue;
         const raw = JSON.parse(fs.readFileSync(path.join(sessionsDir, file), 'utf8'));
         if (raw?.sessionId && isPidAlive(Number(raw.pid))) {
+          const derivedStatus: 'working' | 'waiting' | 'idle' =
+            raw.status === 'busy'
+              ? 'working'
+              : raw.status === 'waiting' || raw.waitingFor
+                ? 'waiting'
+                : 'idle';
           liveSessionMap.set(raw.sessionId, {
             pid: Number(raw.pid),
-            status: raw.status === 'busy' ? 'working' : 'waiting',
+            status: derivedStatus,
             name: raw.name || '',
-            cwd: raw.cwd || ''
+            cwd: raw.cwd || '',
+            waitingFor: typeof raw.waitingFor === 'string' ? raw.waitingFor : undefined
           });
         }
       }
@@ -229,6 +239,10 @@ export function pollClaudeTelemetry(claudeDataDir: string | null, activeProjectP
       const status: 'working' | 'waiting' | 'idle' = liveInfo ? liveInfo.status : 'idle';
       const title = (liveInfo?.name || aiTitle || firstUserPrompt || 'Claude Chat').trim();
       const modelLabel = formatClaudeModelLabel(modelId);
+      const displayActivity =
+        status === 'waiting' && liveInfo?.waitingFor
+          ? `Needs input: ${liveInfo.waitingFor}`
+          : currentTool;
 
       sessions.push({
         id: sessionId,
@@ -241,7 +255,7 @@ export function pollClaudeTelemetry(claudeDataDir: string | null, activeProjectP
         updatedAt: stat.mtimeMs,
         tokPerSec: status === 'working' ? tokPerSec : 0,
         speedKind: tokPerSec > 0 ? 'exact' : 'idle',
-        lastActivity: currentTool,
+        lastActivity: displayActivity,
         workerRole: 'foreground'
       });
 

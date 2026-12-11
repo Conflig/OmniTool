@@ -37,6 +37,12 @@ const omniToolApi = {
   refreshQuotas: () => ipcRenderer.invoke('hub:quota:refresh'),
   openPathInExplorer: (targetPath: string) => ipcRenderer.invoke('hub:shell:openPath', targetPath),
   openDocLink: (payload: { projectRoot: string; href: string }) => ipcRenderer.invoke('hub:shell:openDocLink', payload),
+  testNotification: () => ipcRenderer.invoke('hub:notifications:test'),
+  onAlertOpen: (cb: (ev: { vendor: VendorId; sessionId: string; title: string }) => void) => {
+    const handler = (_e: unknown, ev: { vendor: VendorId; sessionId: string; title: string }) => cb(ev);
+    ipcRenderer.on('hub:alert:open', handler);
+    return () => ipcRenderer.removeListener('hub:alert:open', handler);
+  },
   onTelemetry: (cb: (snap: TelemetrySnapshot) => void) => {
     const handler = (_e: unknown, snap: TelemetrySnapshot) => cb(snap);
     ipcRenderer.on('hub:telemetry:push', handler);

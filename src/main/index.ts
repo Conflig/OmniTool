@@ -16,6 +16,7 @@ import { discoverEnvironment } from './resolveEnvironment';
 import { DesktopDockManager } from './desktopDockManager';
 import { AgentLauncher } from './agentLauncher';
 import { TelemetryEngine } from './telemetry/telemetryEngine';
+import { NotificationManager } from './notificationManager';
 
 let mainWindow: BrowserWindow | null = null;
 let currentConfig: HubConfig;
@@ -23,8 +24,13 @@ let isFirstRunFlag = false;
 let currentConfigPath = '';
 let dockManager: DesktopDockManager | null = null;
 let agentLauncher: AgentLauncher | null = null;
+let notificationManager: NotificationManager | null = null;
 const telemetryEngine = new TelemetryEngine();
 let pollTimer: NodeJS.Timeout | null = null;
+
+if (process.platform === 'win32') {
+  app.setAppUserModelId('com.omnitool.desktop');
+}
 
 async function createWindow(): Promise<void> {
   const loaded = await loadOrCreateDefaultConfig();
@@ -55,6 +61,15 @@ async function createWindow(): Promise<void> {
     }
   });
   agentLauncher = new AgentLauncher(dockManager);
+  notificationManager = new NotificationManager(mainWindow, (ev) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('hub:alert:open', {
+        vendor: ev.vendor,
+        sessionId: ev.sessionId,
+        title: ev.rawTitle || ev.title
+      });
+    }
+  });
 
   if (process.env.ELECTRON_RENDERER_URL) {
     await mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL);
@@ -65,6 +80,8 @@ async function createWindow(): Promise<void> {
   pollTimer = setInterval(() => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     const snap = telemetryEngine.collectSnapshot(currentConfig);
+    const notifRes = notificationManager?.processSnapshot(snap, currentConfig);
+    snap.unreadSessionKeys = notifRes?.unreadKeys || [];
     mainWindow.webContents.send('hub:telemetry:push', snap);
   }, 2200);
 
@@ -72,6 +89,7 @@ async function createWindow(): Promise<void> {
     if (pollTimer) clearInterval(pollTimer);
     dockManager?.destroy();
     dockManager = null;
+    notificationManager = null;
     mainWindow = null;
   });
 }
@@ -242,7 +260,16 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('hub:agent:launch', async (_e, req: LaunchRequest) => {
     if (!agentLauncher) throw new Error('Launcher not ready');
+    if (req.sessionId) {
+      notificationManager?.clearUnread(`${req.vendor}:${req.sessionId}`);
+    }
     return agentLauncher.launch(req, currentConfig);
+  });
+
+  ipcMain.handle('hub:notifications:test', async () => {
+    const active = currentConfig.projects.find((p) => p.id === currentConfig.activeProjectId) || currentConfig.projects[0];
+    notificationManager?.sendTestNotification(active?.name || 'OmniTool');
+    return { ok: true };
   });
 
   ipcMain.handle('hub:embed:setBounds', async (_e, bounds: EmbedBoundsPayload) => {

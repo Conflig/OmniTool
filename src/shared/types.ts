@@ -28,6 +28,7 @@ export interface HubConfig {
   activeProjectId: string | null;
   sessionTitles?: Record<string, string>;
   hiddenSessionIds?: string[];
+  notificationsEnabled?: boolean;
 }
 
 export interface DiscoveredEnvironment {
@@ -153,6 +154,7 @@ export interface TelemetrySnapshot {
   sessions: SessionSummary[];
   workers: ActiveWorkerDetail[];
   quotas: VendorQuotaState;
+  unreadSessionKeys?: string[];
 }
 
 export interface ProjectSkillsStatus {

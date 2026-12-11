@@ -202,6 +202,15 @@ export default function App() {
     setStatusBanner(res.message);
   };
 
+  // Handle clicking a Windows toast notification to jump directly to that chat
+  const launchRef = useRef(handleLaunch);
+  launchRef.current = handleLaunch;
+  useEffect(() => {
+    return window.omniTool.onAlertOpen((ev) => {
+      void launchRef.current(ev.vendor, ev.sessionId, false, ev.title);
+    });
+  }, []);
+
   const handleDockVendorOnly = async (vendor: VendorId) => {
     if (layoutMode === 'workspace') {
       setLayoutMode('split');
@@ -372,7 +381,21 @@ export default function App() {
           ))}
         </div>
 
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          <button
+            className={`skin-pill ${config.notificationsEnabled !== false ? 'active' : ''}`}
+            onClick={() => updateConfig({ notificationsEnabled: config.notificationsEnabled === false })}
+            title="Toggle Windows notifications & taskbar color alerts when agents ask questions or finish replies"
+          >
+            {config.notificationsEnabled !== false ? '🔔 Alerts: ON' : '🔕 Alerts: OFF'}
+          </button>
+          <button
+            className="skin-pill"
+            onClick={() => window.omniTool.testNotification()}
+            title="Send a test Windows notification and flash the taskbar icon"
+          >
+            Test Alert
+          </button>
           <button
             className="skin-pill"
             onClick={() => updateConfig({ demoTelemetry: !config.demoTelemetry })}
@@ -580,11 +603,12 @@ export default function App() {
               const cardKey = `${s.vendor}-${s.id}`;
               const storageKey = `${s.vendor}:${s.id}`;
               const isRenaming = renamingKey === storageKey;
+              const isUnread = (telemetry?.unreadSessionKeys || []).includes(storageKey);
               const matchTitle = s.rawTitle || s.title;
               return (
                 <div
                   key={cardKey}
-                  className={`session-card clickable ${selectedSessionKey === cardKey ? 'selected' : ''}`}
+                  className={`session-card clickable ${selectedSessionKey === cardKey ? 'selected' : ''} ${s.status === 'waiting' ? 'asking' : isUnread ? 'unread' : ''}`}
                   onClick={() => {
                     if (!isRenaming) handleLaunch(s.vendor, s.id, false, matchTitle);
                   }}
@@ -639,11 +663,36 @@ export default function App() {
                       >
                         ✕
                       </button>
-                      <span style={{ color: s.status === 'working' ? '#26e3a6' : 'var(--text-muted)', marginLeft: 2 }}>●</span>
+                      <span
+                        style={{
+                          color:
+                            s.status === 'waiting'
+                              ? '#ff526c'
+                              : s.status === 'working'
+                                ? '#f5982e'
+                                : isUnread
+                                  ? '#2ae0a5'
+                                  : 'var(--text-muted)',
+                          marginLeft: 2
+                        }}
+                        title={
+                          s.status === 'waiting'
+                            ? 'Needs your input'
+                            : s.status === 'working'
+                              ? 'Working'
+                              : isUnread
+                                ? 'New reply'
+                                : 'Idle'
+                        }
+                      >
+                        ●
+                      </span>
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                     <span className={`vendor-tag ${s.vendor}`}>{s.vendor}</span>
+                    {s.status === 'waiting' && <span className="alert-badge asking">Needs input</span>}
+                    {s.status !== 'waiting' && isUnread && <span className="alert-badge reply">New reply</span>}
                     <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{s.model}</span>
                     {s.tokPerSec > 0 && (
                       <span style={{ fontSize: 11, color: 'var(--accent-cyan)', fontFamily: 'Consolas, monospace' }}>
