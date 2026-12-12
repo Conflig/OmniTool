@@ -34,7 +34,7 @@ function isPidAlive(pid: number): boolean {
 }
 
 function cwdToClaudeSlug(cwd: string): string {
-  return cwd.replace(/[:\\/]/g, '-');
+  return cwd.replace(/[^a-zA-Z0-9_-]/g, '-');
 }
 
 export function pollClaudeTelemetry(claudeDataDir: string | null, activeProjectPath: string | null): ClaudeWatchResult {

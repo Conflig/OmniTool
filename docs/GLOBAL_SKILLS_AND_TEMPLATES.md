@@ -1,56 +1,52 @@
-# Multi-Project Organization & Shared Global Skills
+# Multi-Project Organization, Shared Skills & Workspace Board
 
-OmniTool keeps each codebase clean and self-contained while sharing one central library of agent skills across **Claude Code**, **OpenAI Codex**, and **Google Antigravity**.
+OmniTool keeps each project repository self-contained while letting **Claude Code**, **OpenAI Codex**, and **Google Antigravity** share both global and project-local skills plus one user-facing visual overview (`docs/Workspace Board.html`).
 
 ---
 
 ## 1. Recommended Directory Layout
 
 ```text
-<user-home>/ai-global/
-└── skills/                              # Single source of truth for all agent skills
+<any-drive>/ai-global/
+└── skills/                              # Single source of truth for global skills
     └── workspace-board-author/
-        └── SKILL.md                     # Teaches agents how to update OmniTool tabs
+        └── SKILL.md                     # Teaches agents how to update Workspace Board.html
 
 <any-drive>/projects/
 ├── game-snow-1/
-│   ├── AGENTS.md                        # Project rules (read natively by Codex & Antigravity)
-│   ├── CLAUDE.md                        # Contains "@AGENTS.md" so Claude reads the same file
-│   ├── docs/                            # Displayed automatically inside OmniTool tabs
-│   │   ├── Overview.md                  # Tab 1: Markdown project overview & sprint goals
-│   │   └── Workspace Board.html         # Tab 2: Mr. Mak-style visual cards, images & architecture
+│   ├── AGENTS.md                        # Project rules (auto-loaded by Codex & Antigravity)
+│   ├── CLAUDE.md                        # Contains "@AGENTS.md" so Claude loads the same file
+│   ├── .claude/skills/ <──junction──> .agents/skills/   # Project-local shared skills
+│   ├── docs/
+│   │   ├── Workspace Board.html         # Tab 1: Visual overview & clickable links for the user
+│   │   └── assets/                      # Local images/SVGs rendered cleanly inside OmniTool
 │   └── src/
-└── saas-backend/
-    ├── AGENTS.md
-    ├── CLAUDE.md
-    └── docs/
 ```
 
 ---
 
-## 2. How Shared Global Skills Linking Works
+## 2. Changing & Linking Your Global Skills Folder
 
 - **Claude Code** loads user-wide skills from `~/.claude/skills/`.
-- **Codex, Antigravity, and ACP agents** load user-wide skills from `~/.agents/skills/`.
+- **Codex & Antigravity** load user-wide skills from `~/.agents/skills/`.
 
-Both `SETUP.md` and OmniTool's **Settings -> Link Global Skills** button link `~/.claude/skills` and `~/.agents/skills` to your chosen global skills folder:
-
-- **Windows:** Uses NTFS Directory Junctions (`mklink /J`), which work out-of-the-box on standard user accounts **without** requiring Administrator elevation or Developer Mode.
-- **macOS / Linux:** Uses standard POSIX symbolic links (`ln -s`).
-
-Any existing skills in either folder are merged into your shared folder before creating the link so nothing is ever lost.
+Inside OmniTool, click **Setup & Paths** (or click **`● Global Skills`** in the bottom-left sidebar footer):
+1. View the live link status and exact resolved target paths for `~/.claude/skills` and `~/.agents/skills`.
+2. Click **Browse…** to choose any folder on any drive (for example `D:\Users\<you>\ai-global\skills`), then click **Save & Link Skills**.
+3. If your junctions previously pointed elsewhere, OmniTool copies any missing skills to the new folder and cleanly re-points both junctions (without deleting your old folder).
+4. Click **Open Folder ↗** anytime to inspect or add skill folders directly.
 
 ---
 
-## 3. Authoring `Workspace Board.html` With Agents
+## 3. Per-Project Skills Sync (`.claude/skills` ↔ `.agents/skills`)
 
-Each initialized project includes `docs/Workspace Board.html`—a standalone, zero-build HTML file styled to match OmniTool that stores:
-1. **Reference Images & Wireframes** (local relative image paths inside `docs/assets/` or inline SVG diagrams)
-2. **Pinned Engineering Notes & Reusable Prompts**
-3. **Code Architecture Module Cards** (key directories, entry points, invariants, and ownership notes)
+When a repository has project-specific skills on only one side (for example `.claude/skills` without `.agents/skills`), OmniTool detects the mismatch automatically and shows a **`⚠ Sync Project Skills`** button in the project bar. Clicking it creates a safe NTFS directory junction (Windows) or symlink (macOS/Linux) so Claude, Codex, and Antigravity all discover the same project skills.
 
-Because `workspace-board-author/SKILL.md` is installed in your shared global skills folder, you can tell **Claude**, **Codex**, or **Antigravity** in any project chat:
+---
 
-> *"Update our Workspace Board with an architecture diagram of the new matchmaking service and add our three latency invariants to pinned notes."*
+## 4. `docs/Workspace Board.html` — The User's Visual Project Hub
 
-The agent edits `docs/Workspace Board.html` directly inside that project directory, and OmniTool refreshes the tab immediately.
+Every scaffolded project's `AGENTS.md` instructs all three agents that **`docs/Workspace Board.html` is the project's main visual overview for the user**:
+- **Link, don't duplicate:** Agents add clickable relative links (`<a href="../src/index.ts">`, `<a href="./architecture.md">`) to real project files—clicking any link inside OmniTool opens that file or folder directly.
+- **Local images just work:** Reference images dropped in `docs/assets/` (`.webp`, `.png`, `.jpg`, `.svg`, `.gif`, `.avif`) are resolved in memory as `data:` URIs by OmniTool so sandboxed iframes always display them cleanly.
+- **Live theme matching & auto-refresh:** OmniTool restyles `Workspace Board.html` live to match your chosen theme (**Antigravity**, **Windows Vista**, **Y2K Chrome**, **Dark Slate**, **Y2K Ice**) and refreshes the tab automatically whenever an agent edits the file on disk.

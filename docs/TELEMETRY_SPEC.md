@@ -12,7 +12,9 @@ Every watcher in `src/main/telemetry/` implements verified schemas inspected dir
 ### Live Process & Status Discovery
 - Directory: `<claudeDir>/sessions/<pid>.json`
 - Fields: `{ pid, sessionId, cwd, startedAt, name, status: "busy" | "waiting", waitingFor? }`
-- Liveness check: `process.kill(pid, 0)` ensures stale crash leftovers are ignored.
+- Project slugging: `cwd.replace(/[^a-zA-Z0-9_-]/g, '-')` matches Claude Code's folder naming even when paths include dots or spaces.
+- Status handling: `busy` maps to `working`; `waiting` (or a non-empty `waitingFor`) maps to `waiting` and triggers OmniTool's coral-red taskbar alert & Windows toast notification.
+- Clean titles: prefers live session `name` → `ai-title` → first user prompt snippet → `Claude Chat` (no raw UUIDs).
 
 ### Main & Subagent JSONL Transcripts
 - Main transcript: `<claudeDir>/projects/<slug>/<sessionId>.jsonl`
@@ -42,7 +44,7 @@ Every watcher in `src/main/telemetry/` implements verified schemas inspected dir
 
 ### Dynamic Base Path & Versioned SQLite Discovery
 `$CODEX_HOME` or `path.join(os.homedir(), '.codex')`.
-Rather than hardcoding `state_5.sqlite` or `thread_history_1.sqlite`, OmniTool scans `<codexDir>` for `^state_(\d+)\.sqlite$` and `^thread_history_(\d+)\.sqlite$` and opens the highest version with `new DatabaseSync(dbPath, { readOnly: true })`.
+Rather than hardcoding `state_5.sqlite` or `thread_history_1.sqlite`, OmniTool scans `<codexDir>` for `^state_(\d+)\.sqlite$` and `^thread_history_(\d+)\.sqlite$` and opens the highest version with `new DatabaseSync(dbPath, { readOnly: true })`. Windows `\\?\` extended-length path prefixes stored in `threads.cwd` are automatically stripped before project matching.
 
 ### Active Threads, Subagents & Guardians
 - `state_*.sqlite`: reads `threads` (`id`, `cwd`, `model`, `rollout_path`, `updated_at`, `title`) and `thread_spawn_edges` (`parent_thread_id`, `child_thread_id`, `status`).
@@ -64,8 +66,8 @@ Rather than hardcoding `state_5.sqlite` or `thread_history_1.sqlite`, OmniTool s
 
 ## 3. Google Antigravity (`src/main/telemetry/antigravityWatcher.ts` & `protobufLite.ts`)
 
-### Dynamic Base Path
-`$GEMINI_DIR` or `path.join(os.homedir(), '.gemini', 'antigravity-cli')`.
+### Dynamic Base Paths (Desktop + CLI Merged)
+Scans and deduplicates conversations across **both** `$HOME/.gemini/antigravity` (Antigravity Desktop) and `$GEMINI_DIR` / `$HOME/.gemini/antigravity-cli` (Antigravity CLI), preferring real titles or `preview` snippets over raw UUIDs, and mapping `WAITING` / `ASK` / `APPROV` states to `waiting` alerts.
 
 ### Session Indexing & Liveness
 - SQLite `conversation_summaries.db` (`conversation_summaries` table: `conversation_id`, `title`, `workspace_uris`, `status`, `not_fully_idle`, `last_modified_time`) + `presence/<uuid>.lock` file check.

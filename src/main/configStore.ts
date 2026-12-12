@@ -479,14 +479,27 @@ export function readProjectDocs(project: ProjectItem): ProjectDocsPayload {
 
 export function linkSharedGlobalSkills(globalSkillsDir: string, claudeDataDir?: string | null): { ok: boolean; details: string[] } {
   const logs: string[] = [];
-  fs.mkdirSync(globalSkillsDir, { recursive: true });
+  const targetDir = path.resolve((globalSkillsDir || '').trim());
+  if (!targetDir) {
+    return { ok: false, details: ['Global skills folder path is empty.'] };
+  }
+
+  try {
+    fs.mkdirSync(targetDir, { recursive: true });
+  } catch (err) {
+    return { ok: false, details: [`Cannot create folder "${targetDir}": ${(err as Error).message}`] };
+  }
 
   // Install starter workspace-board-author skill if absent
-  const starterSkillSrc = path.join(getTemplatesRoot(), 'global-skills', 'workspace-board-author');
-  const starterSkillDest = path.join(globalSkillsDir, 'workspace-board-author');
-  if (fs.existsSync(starterSkillSrc) && !fs.existsSync(starterSkillDest)) {
-    fs.cpSync(starterSkillSrc, starterSkillDest, { recursive: true });
-    logs.push('Installed workspace-board-author skill into shared global skills folder.');
+  try {
+    const starterSkillSrc = path.join(getTemplatesRoot(), 'global-skills', 'workspace-board-author');
+    const starterSkillDest = path.join(targetDir, 'workspace-board-author');
+    if (fs.existsSync(starterSkillSrc) && !fs.existsSync(starterSkillDest)) {
+      fs.cpSync(starterSkillSrc, starterSkillDest, { recursive: true });
+      logs.push('Installed workspace-board-author skill into shared global skills folder.');
+    }
+  } catch (err) {
+    logs.push(`Note: skipped starter skill copy (${(err as Error).message})`);
   }
 
   const home = os.homedir();
@@ -496,32 +509,53 @@ export function linkSharedGlobalSkills(globalSkillsDir: string, claudeDataDir?: 
     path.join(home, '.agents', 'skills')
   ];
 
+  let allOk = true;
   for (const linkPath of targets) {
     try {
       fs.mkdirSync(path.dirname(linkPath), { recursive: true });
       if (fs.existsSync(linkPath)) {
         const lstat = fs.lstatSync(linkPath);
         if (lstat.isSymbolicLink()) {
-          logs.push(`Already linked: ${linkPath}`);
-          continue;
+          let currentTarget = '';
+          try {
+            currentTarget = path.resolve(fs.realpathSync(linkPath));
+          } catch {}
+          if (currentTarget && currentTarget.toLowerCase() === targetDir.toLowerCase()) {
+            logs.push(`Already linked: ${linkPath} -> ${targetDir}`);
+            continue;
+          }
+          // Re-pointing existing junction/symlink to a new global skills directory
+          if (currentTarget && fs.existsSync(currentTarget)) {
+            try {
+              fs.cpSync(currentTarget, targetDir, { recursive: true, force: false });
+              logs.push(`Copied skills from previous target ${currentTarget} -> ${targetDir}`);
+            } catch {}
+          }
+          if (process.platform === 'win32') {
+            fs.rmdirSync(linkPath);
+          } else {
+            fs.unlinkSync(linkPath);
+          }
+        } else {
+          // Real folder: preserve existing skills by copying into shared directory and backing up folder
+          fs.cpSync(linkPath, targetDir, { recursive: true, force: false });
+          const backup = `${linkPath}.backup-${Date.now()}`;
+          fs.renameSync(linkPath, backup);
+          logs.push(`Merged existing skills from ${linkPath} (backup at ${backup})`);
         }
-        // Preserve existing skills by copying into shared directory and backing up folder
-        fs.cpSync(linkPath, globalSkillsDir, { recursive: true, force: false });
-        const backup = `${linkPath}.backup-${Date.now()}`;
-        fs.renameSync(linkPath, backup);
-        logs.push(`Merged existing skills from ${linkPath} (backup at ${backup})`);
       }
 
       if (process.platform === 'win32') {
-        execFileSync('cmd.exe', ['/c', 'mklink', '/J', linkPath, globalSkillsDir], { stdio: 'ignore' });
+        execFileSync('cmd.exe', ['/c', 'mklink', '/J', linkPath, targetDir], { stdio: 'ignore' });
       } else {
-        fs.symlinkSync(globalSkillsDir, linkPath, 'dir');
+        fs.symlinkSync(targetDir, linkPath, 'dir');
       }
-      logs.push(`Linked ${linkPath} -> ${globalSkillsDir}`);
+      logs.push(`Linked ${linkPath} -> ${targetDir}`);
     } catch (err) {
+      allOk = false;
       logs.push(`Failed linking ${linkPath}: ${(err as Error).message}`);
     }
   }
 
-  return { ok: true, details: logs };
+  return { ok: allOk, details: logs };
 }

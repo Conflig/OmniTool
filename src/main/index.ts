@@ -14,7 +14,7 @@ import {
 } from './configStore';
 import { discoverEnvironment } from './resolveEnvironment';
 import { DesktopDockManager } from './desktopDockManager';
-import { AgentLauncher } from './agentLauncher';
+import { AgentLauncher, isProjectRegisteredInAntigravity, registerProjectInAntigravityCli } from './agentLauncher';
 import { TelemetryEngine } from './telemetry/telemetryEngine';
 import { NotificationManager, resolveMainIconPath } from './notificationManager';
 
@@ -166,39 +166,71 @@ function registerIpcHandlers(): void {
   ipcMain.handle(
     'hub:project:add',
     async (_e, payload: { name: string; rootPath: string; scaffoldDocs: boolean }) => {
-      fs.mkdirSync(payload.rootPath, { recursive: true });
-      const existing = currentConfig.projects.find(
-        p => path.resolve(p.rootPath).toLowerCase() === path.resolve(payload.rootPath).toLowerCase()
-      );
-      let item: ProjectItem;
-      if (existing) {
-        item = existing;
-      } else {
-        item = {
-          id: `proj-${Date.now().toString(36)}`,
-          name: payload.name.trim() || path.basename(payload.rootPath),
-          rootPath: path.resolve(payload.rootPath),
-          docsDir: 'docs',
-          createdAt: new Date().toISOString()
+      try {
+        const cleanRoot = path.resolve(payload.rootPath.trim());
+        fs.mkdirSync(cleanRoot, { recursive: true });
+        const existing = currentConfig.projects.find(
+          (p) => path.resolve(p.rootPath).toLowerCase() === cleanRoot.toLowerCase()
+        );
+        let item: ProjectItem;
+        if (existing) {
+          item = existing;
+        } else {
+          item = {
+            id: `proj-${Date.now().toString(36)}`,
+            name: payload.name.trim() || path.basename(cleanRoot),
+            rootPath: cleanRoot,
+            docsDir: 'docs',
+            createdAt: new Date().toISOString()
+          };
+          currentConfig.projects.push(item);
+        }
+        if (payload.scaffoldDocs) {
+          scaffoldProjectDocsIfMissing(item);
+        }
+        currentConfig.activeProjectId = item.id;
+        if (currentConfig.projects.length > 0) {
+          currentConfig.demoTelemetry = false;
+        }
+        saveHubConfig(currentConfig);
+
+        // Background-register brand-new project in Antigravity via agy --new-project so Antigravity Desktop knows about it immediately
+        const agyCfg = currentConfig.agents.antigravity;
+        if (agyCfg.binaryPath && !isProjectRegisteredInAntigravity(item.rootPath, agyCfg.dataDir)) {
+          void registerProjectInAntigravityCli(agyCfg.binaryPath, item.rootPath);
+        }
+
+        return {
+          ok: true,
+          config: currentConfig,
+          docs: readProjectDocs(item),
+          telemetry: telemetryEngine.collectSnapshot(currentConfig)
         };
-        currentConfig.projects.push(item);
+      } catch (err) {
+        return {
+          ok: false,
+          error: (err as Error).message,
+          config: currentConfig,
+          docs: null,
+          telemetry: telemetryEngine.collectSnapshot(currentConfig)
+        };
       }
-      if (payload.scaffoldDocs) {
-        scaffoldProjectDocsIfMissing(item);
-      }
-      currentConfig.activeProjectId = item.id;
-      if (currentConfig.projects.length > 0) {
-        // Switch off demo mode automatically once user adds real projects unless explicitly toggled
-        currentConfig.demoTelemetry = false;
-      }
-      saveHubConfig(currentConfig);
-      return {
-        config: currentConfig,
-        docs: readProjectDocs(item),
-        telemetry: telemetryEngine.collectSnapshot(currentConfig)
-      };
     }
   );
+
+  ipcMain.handle('hub:project:remove', async (_e, projectId: string) => {
+    currentConfig.projects = currentConfig.projects.filter((p) => p.id !== projectId);
+    if (currentConfig.activeProjectId === projectId) {
+      currentConfig.activeProjectId = currentConfig.projects[0]?.id || null;
+    }
+    saveHubConfig(currentConfig);
+    const nextActive = currentConfig.projects.find((p) => p.id === currentConfig.activeProjectId) || null;
+    return {
+      config: currentConfig,
+      docs: nextActive ? readProjectDocs(nextActive) : null,
+      telemetry: telemetryEngine.collectSnapshot(currentConfig)
+    };
+  });
 
   ipcMain.handle('hub:project:scaffold', async (_e, projectId: string) => {
     const proj = currentConfig.projects.find(p => p.id === projectId);

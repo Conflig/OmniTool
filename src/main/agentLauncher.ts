@@ -1,9 +1,75 @@
+import os from 'node:os';
+import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { clipboard, shell } from 'electron';
 import type { HubConfig, LaunchRequest, LaunchResult } from '../shared/types';
 import { DesktopDockManager } from './desktopDockManager';
-import { findAntigravityDesktopExe } from './resolveEnvironment';
+import { findAntigravityDesktopExe, pathsMatchProject } from './resolveEnvironment';
+
+export function isProjectRegisteredInAntigravity(projectPath: string, agyDataDir?: string | null): boolean {
+  if (!projectPath) return false;
+  const dirs = Array.from(
+    new Set(
+      [
+        path.join(os.homedir(), '.gemini', 'antigravity'),
+        agyDataDir,
+        path.join(os.homedir(), '.gemini', 'antigravity-cli')
+      ].filter((d): d is string => Boolean(d && fs.existsSync(d)))
+    )
+  );
+  for (const dir of dirs) {
+    const dbPath = path.join(dir, 'conversation_summaries.db');
+    if (!fs.existsSync(dbPath)) continue;
+    let db: DatabaseSync | null = null;
+    try {
+      db = new DatabaseSync(dbPath, { readOnly: true });
+      const rows = db
+        .prepare('SELECT workspace_uris FROM conversation_summaries ORDER BY last_modified_time DESC LIMIT 120')
+        .all() as Array<{ workspace_uris?: string }>;
+      for (const r of rows) {
+        if (!r.workspace_uris) continue;
+        let uris: string[] = [];
+        try {
+          const parsed = JSON.parse(r.workspace_uris);
+          uris = Array.isArray(parsed) ? parsed : [r.workspace_uris];
+        } catch {
+          uris = [r.workspace_uris];
+        }
+        for (const raw of uris) {
+          let cleaned = String(raw || '').trim();
+          if (cleaned.startsWith('file:///')) {
+            try {
+              cleaned = decodeURIComponent(cleaned.replace(/^file:\/\/\//, ''));
+            } catch {}
+          }
+          if (pathsMatchProject(cleaned, projectPath)) return true;
+        }
+      }
+    } catch {} finally {
+      try { db?.close(); } catch {}
+    }
+  }
+  return false;
+}
+
+export function registerProjectInAntigravityCli(agyBinary: string | null | undefined, projectPath: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (!agyBinary || !fs.existsSync(agyBinary) || !projectPath || !fs.existsSync(projectPath)) {
+      resolve(false);
+      return;
+    }
+    execFile(
+      agyBinary,
+      ['--new-project', '--model', 'flash_lite', '-p', 'Initialize project registration. Reply OK.'],
+      { cwd: projectPath, timeout: 45_000, windowsHide: true },
+      (err) => {
+        resolve(!err);
+      }
+    );
+  });
+}
 
 export class AgentLauncher {
   private dockManager: DesktopDockManager;
@@ -211,8 +277,18 @@ export class AgentLauncher {
 
         let selectedViaUi = false;
         let workspaceResult: { ok: boolean; detail: string } = { ok: false, detail: '' };
+        let cliRegistered = false;
         if (dockStatus.attached && !req.sessionId) {
-          // Automate Antigravity's New Conversation -> "No Project ⌄" picker -> select project or fill Open Folder dialog
+          // 1. If Antigravity has never seen this project yet, register it automatically via agy CLI (--new-project)
+          if (
+            req.projectPath &&
+            agentCfg.binaryPath &&
+            !isProjectRegisteredInAntigravity(req.projectPath, agentCfg.dataDir)
+          ) {
+            cliRegistered = await registerProjectInAntigravityCli(agentCfg.binaryPath, req.projectPath);
+          }
+
+          // 2. Automate Antigravity's New Conversation -> "No Project ⌄" picker -> select project or fill Open Folder dialog
           const activeProj = config.projects.find(
             (p) => p.rootPath.toLowerCase() === (req.projectPath || '').toLowerCase()
           );
@@ -240,8 +316,8 @@ export class AgentLauncher {
           message: dockStatus.attached
             ? !req.sessionId
               ? workspaceResult.ok
-                ? `Started new Antigravity chat with project set to ${path.basename(req.projectPath)} (${workspaceResult.detail})`
-                : `Opened Antigravity project menu — path "${req.projectPath}" copied to clipboard (${workspaceResult.detail})`
+                ? `Started new Antigravity chat with project set to ${path.basename(req.projectPath)}${cliRegistered ? ' (auto-registered via agy CLI)' : ''}`
+                : `Opened Antigravity${cliRegistered ? ' (project registered via agy CLI)' : ''} — path "${req.projectPath}" copied to clipboard (${workspaceResult.detail})`
               : selectedViaUi
                 ? `Selected "${req.sessionTitle}" in docked Antigravity Desktop`
                 : req.sessionTitle

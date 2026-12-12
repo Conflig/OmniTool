@@ -207,6 +207,7 @@ export default function App() {
   } | null>(null);
   const [handoffTarget, setHandoffTarget] = useState<VendorId>('claude');
   const [handoffNote, setHandoffNote] = useState('');
+  const [skillsFeedback, setSkillsFeedback] = useState<string>('');
 
   const anyModalOpen = showSetupModal || showNewProjectModal || Boolean(handoffSource);
 
@@ -299,6 +300,7 @@ export default function App() {
   }, [activeProject]);
 
   const handleSelectProject = async (projectId: string) => {
+    setSelectedSessionKey(null);
     await updateConfig({ activeProjectId: projectId });
     const nextDocs = await window.omniTool.readDocs(projectId);
     setDocs(nextDocs);
@@ -446,12 +448,27 @@ export default function App() {
       rootPath: rootPath.trim(),
       scaffoldDocs: scaffold
     });
+    if (res.ok === false) {
+      setStatusBanner(`Could not add project: ${res.error || 'Invalid path'}`);
+      return;
+    }
     setConfig(res.config);
     setDocs(res.docs);
     setTelemetry(res.telemetry);
+    setSelectedSessionKey(null);
     setShowNewProjectModal(false);
     setNewProjName('');
     setNewProjPath('');
+    setStatusBanner(`Switched to project "${name?.trim() || rootPath}" (registering Antigravity workspace in background...)`);
+  };
+
+  const handleRemoveProject = async (projectId: string, projectName: string) => {
+    const res = await window.omniTool.removeProject(projectId);
+    setConfig(res.config);
+    setDocs(res.docs);
+    setTelemetry(res.telemetry);
+    setSelectedSessionKey(null);
+    setStatusBanner(`Removed "${projectName}" from OmniTool switcher (files on disk untouched).`);
   };
 
   const filteredSessions = useMemo(() => {
@@ -862,10 +879,15 @@ export default function App() {
           </div>
 
           <div className="sidebar-footer">
-            <span>
+            <button
+              className="restore-hidden-btn"
+              style={{ textDecoration: 'none', color: 'var(--text-secondary)' }}
+              onClick={() => setShowSetupModal(true)}
+              title="Click to configure or change your shared Global Skills folder"
+            >
               ● Global Skills:{' '}
-              {env?.globalSkillsLinked.claudeLinked && env?.globalSkillsLinked.agentsLinked ? 'Linked' : 'Setup Ready'}
-            </span>
+              {env?.globalSkillsLinked.claudeLinked && env?.globalSkillsLinked.agentsLinked ? 'Linked ✓' : 'Configure…'}
+            </button>
             {(config.hiddenSessionIds?.length || 0) > 0 ? (
               <button className="restore-hidden-btn" onClick={handleRestoreHiddenChats}>
                 Restore {config.hiddenSessionIds!.length} hidden
@@ -1435,6 +1457,27 @@ export default function App() {
             <div className="y2k-card">
               <div className="y2k-card-header">
                 <h3>Shared Global Skills Folder (~/.claude/skills &amp; ~/.agents/skills)</h3>
+                <button
+                  className="mini-btn"
+                  onClick={() => window.omniTool.openPathInExplorer(config.globalSkillsDir)}
+                  title="Open shared global skills folder in Explorer"
+                >
+                  Open Folder ↗
+                </button>
+              </div>
+              <div style={{ fontSize: 11.5, fontFamily: 'Consolas, monospace', color: 'var(--text-secondary)', marginBottom: 8, lineHeight: 1.6 }}>
+                <div>
+                  <b>~/.claude/skills:</b>{' '}
+                  {env?.globalSkillsLinked.claudeLinked
+                    ? `Linked → ${env.globalSkillsLinked.claudeTarget}`
+                    : 'Not linked yet (separate folder)'}
+                </div>
+                <div>
+                  <b>~/.agents/skills:</b>{' '}
+                  {env?.globalSkillsLinked.agentsLinked
+                    ? `Linked → ${env.globalSkillsLinked.agentsTarget}`
+                    : 'Not linked yet (separate folder)'}
+                </div>
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <input
@@ -1455,15 +1498,59 @@ export default function App() {
                   className="gel-btn gel-claude"
                   onClick={async () => {
                     const res = await window.omniTool.linkGlobalSkills(config.globalSkillsDir);
-                    setStatusBanner(res.details.join(' | '));
+                    const msg = res.details.join(' | ');
+                    setSkillsFeedback(msg);
+                    setStatusBanner(msg);
                     const refreshed = await window.omniTool.discoverEnvironment();
                     setEnv(refreshed);
                   }}
                 >
-                  Link Junctions
+                  Save &amp; Link Skills
                 </button>
               </div>
+              {skillsFeedback && (
+                <div style={{ marginTop: 8, fontSize: 11, fontFamily: 'Consolas, monospace', color: 'var(--accent-cyan)' }}>
+                  {skillsFeedback}
+                </div>
+              )}
             </div>
+
+            {config.projects.length > 0 && (
+              <div className="y2k-card">
+                <div className="y2k-card-header">
+                  <h3>Configured Projects ({config.projects.length})</h3>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 150, overflowY: 'auto' }}>
+                  {config.projects.map((p) => (
+                    <div
+                      key={p.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                        fontSize: 11.5,
+                        fontFamily: 'Consolas, monospace',
+                        background: 'var(--bg-card-inner)',
+                        padding: '5px 9px',
+                        borderRadius: 6
+                      }}
+                    >
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <b>{p.name}</b> — {p.rootPath}
+                      </span>
+                      <button
+                        className="icon-mini-btn danger"
+                        title="Remove project from OmniTool list (does not delete files)"
+                        onClick={() => handleRemoveProject(p.id, p.name)}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {(env?.candidateProjectPaths || []).length > 0 && (
               <div className="y2k-card">

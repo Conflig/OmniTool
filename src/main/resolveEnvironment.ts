@@ -117,12 +117,13 @@ export function findAntigravityDesktopExe(): string | null {
   return null;
 }
 
-function isLinkOrJunction(targetPath: string): boolean {
+function getLinkTarget(targetPath: string): string | null {
   try {
     const stat = fs.lstatSync(targetPath);
-    return stat.isSymbolicLink();
+    if (!stat.isSymbolicLink()) return null;
+    return fs.realpathSync(targetPath);
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -226,8 +227,10 @@ export async function discoverEnvironment(
     hubConfigPath,
     globalSkillsSuggested: path.join(home, 'ai-global', 'skills'),
     globalSkillsLinked: {
-      claudeLinked: isLinkOrJunction(path.join(claudeHome, 'skills')),
-      agentsLinked: isLinkOrJunction(path.join(home, '.agents', 'skills'))
+      claudeLinked: Boolean(getLinkTarget(path.join(claudeHome, 'skills'))),
+      agentsLinked: Boolean(getLinkTarget(path.join(home, '.agents', 'skills'))),
+      claudeTarget: getLinkTarget(path.join(claudeHome, 'skills')),
+      agentsTarget: getLinkTarget(path.join(home, '.agents', 'skills'))
     },
     claude: {
       binary: claudeBinary,

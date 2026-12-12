@@ -25,8 +25,15 @@ export interface OmniToolBridge {
   pickFolder: (title?: string) => Promise<string | null>;
   pickFile: (title?: string) => Promise<string | null>;
   addProject: (payload: { name: string; rootPath: string; scaffoldDocs: boolean }) => Promise<{
+    ok?: boolean;
+    error?: string;
     config: HubConfig;
-    docs: ProjectDocsPayload;
+    docs: ProjectDocsPayload | null;
+    telemetry: TelemetrySnapshot;
+  }>;
+  removeProject: (projectId: string) => Promise<{
+    config: HubConfig;
+    docs: ProjectDocsPayload | null;
     telemetry: TelemetrySnapshot;
   }>;
   scaffoldProjectDocs: (projectId: string) => Promise<ProjectDocsPayload | null>;

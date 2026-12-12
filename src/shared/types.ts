@@ -38,6 +38,8 @@ export interface DiscoveredEnvironment {
   globalSkillsLinked: {
     claudeLinked: boolean;
     agentsLinked: boolean;
+    claudeTarget?: string | null;
+    agentsTarget?: string | null;
   };
   claude: {
     binary: string | null;

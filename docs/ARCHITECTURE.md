@@ -2,37 +2,36 @@
 
 ## 1. High-Level Design Philosophy
 
-Multi-agent developer wrappers usually fail because they embed CLI tools inside `node-pty` terminals and scrape ANSI output or internal log formats to reconstruct a custom chat UI. Whenever Claude Code, Codex, or Antigravity updates its CLI layout or streaming format, custom chat parsers break, miss images, or drop live console state.
+Multi-agent developer wrappers usually fail when they embed CLI tools inside `node-pty` terminals to scrape ANSI output or mount broken Chromium webviews that get blocked by Google/Anthropic OAuth sign-in.
 
-**OmniTool** flips this model:
+**OmniTool** takes a cleaner, native-first approach:
 
-1. **OmniTool owns project selection, visual documentation tabs (`Overview.md` + `Workspace Board.html`), global skills linking, and passive read-only telemetry.**
-2. **Official vendor surfaces own chat rendering, permission prompts, `/compact`, diffs, and mobile remote sync:**
+1. **OmniTool owns project switching, visual documentation (`docs/Workspace Board.html`), 3D multi-agent **Project Mind** visualization, global & per-project skills syncing, cross-agent handoffs, taskbar/toast notifications, and strictly read-only telemetry.**
+2. **Your real installed desktop apps own chat rendering, OAuth sign-in, diffs, and permissions—docked seamlessly into OmniTool's right-hand split slot:**
    - **Claude Desktop** (`claude://` deep links)
    - **Codex Desktop / ChatGPT.exe** (`codex://` deep links)
-   - **Antigravity Remote Control Web UI** (`https://antigravity.google.com/r/...` mounted inside an isolated Electron `WebContentsView`)
+   - **Antigravity Desktop** (`Antigravity.exe` + `agy --new-project` CLI registration + Windows UI Automation project & chat selection)
 
 ```text
 +-----------------------------------------------------------------------------------+
-| OMNITOOL (Electron 45.7 + Node 24.23 + React 19)                                  |
+| OMNITOOL (Electron 45.7 + Node 24 + React 19 · Antigravity / Vista / Y2K Themes) |
 |                                                                                   |
-|  [Project Selector]   [+ New Project]       [+ Claude ↗] [+ Codex ↗] [+ Agy ◫]   |
-|  [Live Fleet Strip: 3x Opus • 1x Sonnet • 1x Codex • 1x Gemini | tok/s | TPM ]   |
+|  [Project Selector]  [+ Add Project]     [+ Claude ◫] [+ Codex ◫] [+ Agy ◫]       |
+|  [Live Fleet Strip: Active Models · Status Ticker · tok/s · TPM · Sparkline]      |
 +------------------------+----------------------------------------------------------+
-| Filtered Project Chats | Tabs: Overview.md | Workspace Board.html | Live Thinking |
-| (Scoped to Project)    |       Usage & Quotas | AGENTS.md | Embedded Agy View     |
-|                        |                                                          |
-| - Click Claude session |  +-------------------------+--------------------------+  |
-|   -> claude://continue |  | Project Docs / Live     | Electron WebContentsView |  |
-| - Click Codex thread   |  | Thinking Oscilloscope / | (persist:antigravity     |  |
-|   -> codex://threads/  |  | Architecture Board      |  Chrome UA + OAuth)      |  |
-| - Click Agy session    |  +-------------------------+--------------------------+  |
-|   -> WebContentsView   |                                                          |
+| Filtered Project Chats | Tabs: Workspace Board | Project Mind | Quotas | AGENTS   |
+| [+ Claude][+Codex][+Agy]                                                          |
+|                        |  +-------------------------+--------------------------+  |
+| - Click any chat row   |  | Workspace Board.html    | Native Desktop App Dock  |  |
+|   -> opens & docks     |  | (live theme + inlined   | (Win32 GWLP_HWNDPARENT   |  |
+|   exact chat in app    |  | images + clickable      | + DPI SetWindowPos +     |  |
+| - ⇄ Handoff | ✎ Rename |  | file links) OR 3D Mind  | DWM shadow alignment)    |  |
+| - ✕ Remove (undoable)  |  +-------------------------+--------------------------+  |
 +------------------------+----------------------------------------------------------+
            ^                              ^                           ^
            | Read-Only Watchers           | Read-Only node:sqlite     | Read-Only SQLite + CLI
-   ~/.claude/sessions/*.json      ~/.codex/state_*.sqlite     ~/.gemini/antigravity-cli/
-   ~/.claude/projects/**/*.jsonl  ~/.codex/thread_history_*   conversations/<uuid>.db (Protobuf)
+   ~/.claude/sessions/*.json      ~/.codex/state_*.sqlite     ~/.gemini/antigravity/
+   ~/.claude/projects/**/*.jsonl  ~/.codex/thread_history_*   ~/.gemini/antigravity-cli/
    ~/.claude/state/plan-limits    ~/.codex/sessions/**/rollout agy usage --json
 ```
 
@@ -41,20 +40,18 @@ Multi-agent developer wrappers usually fail because they embed CLI tools inside 
 ## 2. Process Boundaries
 
 ### Main Process (`src/main/`)
-Runs on Node.js 24.23 inside Electron 45.7:
-- **`resolveEnvironment.ts`**: Probes OS URL protocol handlers via `app.getApplicationInfoForProtocol()`, locates CLI binaries via `where.exe` / `which` and standard user-relative install paths, and finds the latest versioned SQLite files dynamically.
-- **`configStore.ts`**: Resolves `.hub/config.local.json` across three portable-safe locations:
-  1. Beside the portable executable (`process.env.PORTABLE_EXECUTABLE_DIR/.hub/config.local.json`)
-  2. Current working repository (`process.cwd()/.hub/config.local.json`) during `npm run dev` or right after an agent runs `SETUP.md`
-  3. Per-user OS application data (`%APPDATA%/OmniTool/config.local.json`) so rebuilding or moving a single-file portable `.exe` never wipes your projects or settings.
-- **`agentLauncher.ts`**: Dispatches verified `claude://` and `codex://` deep links via `shell.openExternal()`, and spawns managed `agy --remote-control` child processes per project directory while capturing the printed `https://antigravity.google.com/r/<instance>?p=c%2F<uuid>` session URL.
-- **`embeddedViewManager.ts`**: Attaches a real Chromium `WebContentsView` to `mainWindow.contentView` using session partition `persist:antigravity`. It strips `Electron/*` from the User-Agent string so Google Account sign-in succeeds and syncs pixel bounds from the React layout slot via `ResizeObserver`.
-- **`telemetry/telemetryEngine.ts`**: Polls lightweight metadata every 2 seconds (and quota CLI every 90 seconds) using incremental byte-offset JSONL readers and `{ readOnly: true }` `node:sqlite` queries, pushing normalized `TelemetrySnapshot` payloads to the renderer over IPC.
+Runs on Node.js 24 inside Electron 45.7:
+- **`resolveEnvironment.ts`**: Probes Win32 & MSIX/Store URL protocol handlers (`HKCU\Software\Classes` + `app.getApplicationInfoForProtocol`), locates CLI binaries and `Antigravity.exe`, strips Windows `\\?\` extended-length path prefixes, inspects global skills junction targets, and finds the highest-numbered Codex SQLite files dynamically.
+- **`configStore.ts`**: Resolves local config across portable-safe locations (`PORTABLE_EXECUTABLE_DIR/.hub/config.local.json`, repo `.hub/config.local.json`, or `%APPDATA%/OmniTool/config.local.json`), auto-heals stale MSIX protocol flags on startup, inlines local `Workspace Board.html` images as `data:` URIs in memory, writes `.hub/handoffs/` briefs, and manages both global and per-project skills junctions.
+- **`desktopDockManager.ts`**: Spawns a single persistent C# Win32 helper (`OmniToolWinDock`) using `user32.dll`, `dwmapi.dll`, and `UIAutomationClient`. Uses owned windows (`GWLP_HWNDPARENT`) + `screen.dipToScreenRect` + DWM extended frame compensation to align real Claude, Codex, and Antigravity desktop windows pixel-flush inside OmniTool's right split slot, parking/releasing them cleanly on modal open or app exit. Also powers `SELECT_CHAT` and `SET_AGY_PROJECT`.
+- **`agentLauncher.ts`**: Dispatches `claude://` and `codex://` deep links, automatically registers brand-new projects in Antigravity via `agy --new-project` when absent, and coordinates docking + exact chat selection.
+- **`notificationManager.ts`**: Loads real multi-resolution `.ico` icons (`resources/icons/{idle,working,reply,asking}.ico`) and 16×16 overlay badges, updating the Windows taskbar icon color live, flashing the frame, and firing clickable Windows toast notifications on new replies or `waiting` prompts.
+- **`telemetry/telemetryEngine.ts`**: Polls lightweight read-only metadata every 2.2s (and `agy usage --json` every 90s), merges custom chat renames & hidden filters from `config.local.json`, and checks `Workspace Board.html` / `AGENTS.md` mtimes for live auto-refresh.
 
 ### Preload Bridge (`src/preload/index.ts`)
-Exposes a minimal, strongly-typed `window.omniTool` API via `contextBridge.exposeInMainWorld` with `contextIsolation: true` and `sandbox: false`.
+Exposes a minimal, strongly-typed `window.omniTool` API via `contextBridge.exposeInMainWorld` with `contextIsolation: true`.
 
 ### Renderer (`src/renderer/src/`)
 Pure React 19 + TypeScript + self-contained CSS custom properties (`themes.css`):
-- Renders project-filtered session cards, `Overview.md` (with live Markdown editing & disk save), `Workspace Board.html` inside a sandboxed iframe (with live reload button and external editor trigger), the **Live Agents & Thinking** oscilloscope and model tally cards, and the **Usage & Quotas** dashboard.
-- Reports the exact screen rectangle of the right-hand split chat slot to `embeddedViewManager.ts` whenever split or full chat mode is active, and automatically hides the native `WebContentsView` whenever a React modal opens so z-order overlap never occurs.
+- **`App.tsx`**: Project switcher, sidebar chat list with inline rename/remove/handoff & unread/needs-input badges, live-themed `Workspace Board.html` iframe with clickable relative file links, `Usage & Quotas`, `AGENTS.md` editor, Desktop Dock bar, and Setup & Paths modal.
+- **`components/ProjectMindView.tsx`**: Interactive 3D `<canvas>` constellation rendering one central Project Core surrounded by all active & recent Claude, Codex, and Antigravity agents with braided spark strands, faceted crystals, tool satellites, drag-to-orbit/zoom, and theme-aware Aurora Borealis rendering in Windows Vista mode.

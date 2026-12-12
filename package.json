@@ -1,7 +1,7 @@
 {
   "name": "omnitool",
-  "version": "1.0.13",
-  "description": "Project-first desktop launcher, Mr. Mak-style documentation workspace, embedded Antigravity view, and live multi-agent CLI/Desktop telemetry hub.",
+  "version": "1.0.14",
+  "description": "Project-first desktop launcher, Workspace Board hub, Win32 native desktop app docking, 3D Project Mind view, and live multi-agent CLI/Desktop telemetry hub.",
   "author": "OmniTool Owner",
   "license": "MIT",
   "main": "./out/main/index.js",

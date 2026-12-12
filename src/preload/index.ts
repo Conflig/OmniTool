@@ -18,6 +18,7 @@ const omniToolApi = {
   pickFile: (title?: string) => ipcRenderer.invoke('hub:dialog:pickFile', title),
   addProject: (payload: { name: string; rootPath: string; scaffoldDocs: boolean }) =>
     ipcRenderer.invoke('hub:project:add', payload),
+  removeProject: (projectId: string) => ipcRenderer.invoke('hub:project:remove', projectId),
   scaffoldProjectDocs: (projectId: string) => ipcRenderer.invoke('hub:project:scaffold', projectId),
   syncProjectSkills: (projectId: string) => ipcRenderer.invoke('hub:project:syncSkills', projectId),
   handoffSession: (req: HandoffRequest) => ipcRenderer.invoke('hub:session:handoff', req),
