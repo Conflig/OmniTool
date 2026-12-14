@@ -37,6 +37,8 @@ Every watcher in `src/main/telemetry/` implements verified schemas inspected dir
     "seven_day": { "used_percentage": 12, "resets_at": 1797536000 }
   }
   ```
+- The status line only runs in Claude Code chats in a terminal, and only after a message, so the file can be hours old when you use the Claude desktop app. The Usage tab shows when each reading was taken (`at`, else the file's write time) and warns after 15 minutes (Codex: 15 minutes; Antigravity: 5 minutes).
+- A window whose `resets_at` has passed since the reading counts as 0% and says "reset, no newer reading yet" (`src/main/telemetry/quotaWindows.ts`, all three vendors). **Refresh Quotas Now** waits for `agy usage --json`; Claude and Codex have no free way to ask for fresh figures.
 
 ---
 

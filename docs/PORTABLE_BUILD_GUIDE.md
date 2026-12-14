@@ -48,3 +48,7 @@ OmniTool is portable-aware (`src/main/configStore.ts`):
   - Persists your projects (project folder, work folder, linked folders), projects root, selected theme, global skills directory, custom chat renames, hidden chats, and notification preferences across rebuilds and version upgrades.
 - **Side-by-Side Portable Mode (`.hub/config.local.json`):**
   - If you place `.hub/config.local.json` next to `OmniTool-Portable-*.exe` (via `PORTABLE_EXECUTABLE_DIR`) or inside the repo during `npm run dev`, OmniTool loads and updates that side-by-side file automatically.
+
+## Where the build goes
+
+`npm run build:win` writes the exe to the folder in the `OMNITOOL_BUILD_DIR` environment variable, or to `dist` when it is not set (`scripts/build-win.mjs`). Keep it outside OneDrive: a build is about 500 MB of files, and syncing them made the PC slow (2026-12-14).

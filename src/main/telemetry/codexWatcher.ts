@@ -216,7 +216,7 @@ export function pollCodexTelemetry(codexDataDir: string | null, projectRoots: st
                   resetsAtIso: sec?.resets_at ? new Date(Number(sec.resets_at) * 1000).toISOString() : null,
                   available: Boolean(sec)
                 },
-                sourceNote: `Snapshot from rollout-*.jsonl (${rl.plan_type ? rl.plan_type.toUpperCase() : 'Codex'})`
+                sourceNote: `From the newest Codex chat log, rollout-*.jsonl (${rl.plan_type ? rl.plan_type.toUpperCase() : 'Codex'})`
               };
             }
           }

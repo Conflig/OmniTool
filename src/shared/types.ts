@@ -337,6 +337,8 @@ export interface QuotaWindow {
   usedPercent: number;
   resetsAtIso: string | null;
   available: boolean;
+  /** The reset time has passed since this reading: usedPercent is shown as 0 until a newer reading comes. */
+  resetPassed?: boolean;
 }
 
 export interface VendorQuotaState {

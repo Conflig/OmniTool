@@ -19,26 +19,42 @@ export interface AgyQuotaCache {
 
 let cachedQuota: AgyQuotaCache = {
   updatedAt: null,
-  geminiFiveHour: { label: 'Gemini 5h Limit', usedPercent: 0, resetsAtIso: null, available: false },
-  geminiWeekly: { label: 'Gemini Weekly', usedPercent: 0, resetsAtIso: null, available: false },
-  externalFiveHour: { label: 'Claude/GPT 5h Limit', usedPercent: 0, resetsAtIso: null, available: false },
-  externalWeekly: { label: 'Claude/GPT Weekly', usedPercent: 0, resetsAtIso: null, available: false },
+  geminiFiveHour: { label: 'Gemini models · 5-hour limit', usedPercent: 0, resetsAtIso: null, available: false },
+  geminiWeekly: { label: 'Gemini models · weekly limit', usedPercent: 0, resetsAtIso: null, available: false },
+  externalFiveHour: { label: 'Claude & GPT models · 5-hour limit', usedPercent: 0, resetsAtIso: null, available: false },
+  externalWeekly: { label: 'Claude & GPT models · weekly limit', usedPercent: 0, resetsAtIso: null, available: false },
   sourceNote: 'Polled via agy usage --json'
 };
 let lastQuotaPollMs = 0;
-let quotaPollInFlight = false;
+let quotaPoll: Promise<void> | null = null;
 
-export function refreshAntigravityQuotaAsync(agyBinary: string | null, force = false): void {
-  if (!agyBinary || !fs.existsSync(agyBinary)) return;
-  if (quotaPollInFlight) return;
-  if (!force && Date.now() - lastQuotaPollMs < 90_000) return;
+// agy names its buckets "... Limit Remaining" while OmniTool shows the used share, and both pools
+// use the same names; so each bar gets its own plain label.
+const BUCKET_LABELS: Record<string, string> = {
+  'gemini-5h': 'Gemini models · 5-hour limit',
+  'gemini-weekly': 'Gemini models · weekly limit',
+  '3p-5h': 'Claude & GPT models · 5-hour limit',
+  '3p-weekly': 'Claude & GPT models · weekly limit'
+};
 
-  quotaPollInFlight = true;
+/** Asks `agy usage --json` for fresh figures (at most every 90 s unless forced). Resolves when it answered. */
+export function refreshAntigravityQuotaAsync(agyBinary: string | null, force = false): Promise<void> {
+  if (!agyBinary || !fs.existsSync(agyBinary)) return Promise.resolve();
+  if (quotaPoll) return quotaPoll;
+  if (!force && Date.now() - lastQuotaPollMs < 90_000) return Promise.resolve();
+
   lastQuotaPollMs = Date.now();
+  quotaPoll = new Promise<void>((resolve) => {
+    execFile(agyBinary, ['usage', '--json'], { timeout: 12_000, windowsHide: true }, (err, stdout) => {
+      quotaPoll = null;
+      if (!err && stdout) applyAgyUsage(stdout);
+      resolve();
+    });
+  });
+  return quotaPoll;
+}
 
-  execFile(agyBinary, ['usage', '--json'], { timeout: 12_000, windowsHide: true }, (err, stdout) => {
-    quotaPollInFlight = false;
-    if (err || !stdout) return;
+function applyAgyUsage(stdout: string): void {
     try {
       const parsed = JSON.parse(stdout);
       const groups = parsed?.command?.data?.groups;
@@ -47,14 +63,14 @@ export function refreshAntigravityQuotaAsync(agyBinary: string | null, force = f
       const next: AgyQuotaCache = {
         ...cachedQuota,
         updatedAt: Date.now(),
-        sourceNote: 'Live from agy usage --json'
+        sourceNote: 'From agy usage --json (asked every 90 s)'
       };
 
       for (const grp of groups) {
         for (const b of grp.buckets || []) {
           const usedPct = Math.max(0, Math.min(100, Math.round((1 - Number(b.remaining_fraction ?? 1)) * 1000) / 10));
           const win: QuotaWindow = {
-            label: b.name || b.id,
+            label: BUCKET_LABELS[b.id] || String(b.name || b.id).replace(/\s*remaining\s*$/i, ''),
             usedPercent: usedPct,
             resetsAtIso: b.reset_time || null,
             available: true
@@ -67,7 +83,6 @@ export function refreshAntigravityQuotaAsync(agyBinary: string | null, force = f
       }
       cachedQuota = next;
     } catch {}
-  });
 }
 
 function uriListMatchesProject(workspaceUrisRaw: unknown, projectRoots: string[]): string | null {
@@ -99,7 +114,7 @@ export function pollAntigravityTelemetry(
   agyBinary: string | null,
   projectRoots: string[]
 ): { sessions: SessionSummary[]; workers: ActiveWorkerDetail[]; quota: AgyQuotaCache } {
-  refreshAntigravityQuotaAsync(agyBinary, false);
+  void refreshAntigravityQuotaAsync(agyBinary, false);
 
   if (projectRoots.length === 0) {
     return { sessions: [], workers: [], quota: cachedQuota };

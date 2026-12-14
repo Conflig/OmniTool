@@ -8,6 +8,7 @@ import type {
 import { pollClaudeTelemetry } from './claudeWatcher';
 import { pollCodexTelemetry } from './codexWatcher';
 import { pollAntigravityTelemetry, refreshAntigravityQuotaAsync } from './antigravityWatcher';
+import { settleQuotas } from './quotaWindows';
 import { getProjectChatRoots } from '../projectPaths';
 
 export class TelemetryEngine {
@@ -16,8 +17,9 @@ export class TelemetryEngine {
   /** The latest snapshot, for the Mind view (it reads transcripts only while it is open). */
   public lastSnapshot: TelemetrySnapshot | null = null;
 
-  public forceQuotaRefresh(config: HubConfig): void {
-    refreshAntigravityQuotaAsync(config.agents.antigravity.binaryPath, true);
+  /** Only Antigravity can be asked for fresh figures; resolves once `agy usage` has answered. */
+  public forceQuotaRefresh(config: HubConfig): Promise<void> {
+    return refreshAntigravityQuotaAsync(config.agents.antigravity.binaryPath, true);
   }
 
   public collectSnapshot(config: HubConfig): TelemetrySnapshot {
@@ -105,11 +107,11 @@ export class TelemetryEngine {
 
     const quotas = isDemoData
       ? this.buildDemoQuotas()
-      : {
+      : settleQuotas({
           claude: claudeRes.quota,
           codex: codexRes.quota,
           antigravity: agyRes.quota
-        };
+        });
 
     this.lastSnapshot = {
       timestamp: Date.now(),

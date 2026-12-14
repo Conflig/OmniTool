@@ -689,7 +689,7 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('hub:quota:refresh', async () => {
-    telemetryEngine.forceQuotaRefresh(currentConfig);
+    await telemetryEngine.forceQuotaRefresh(currentConfig);
     return telemetryEngine.collectSnapshot(currentConfig);
   });
 

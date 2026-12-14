@@ -204,6 +204,7 @@ document.addEventListener('click', function(ev) {
 
 export default function App() {
   const [config, setConfig] = useState<HubConfig | null>(null);
+  const [quotaRefreshing, setQuotaRefreshing] = useState(false);
   const [env, setEnv] = useState<DiscoveredEnvironment | null>(null);
   // Setup check (first start and the "Setup check" button) and the packed Getting started guide.
   const [showSetupCheck, setShowSetupCheck] = useState(false);
@@ -1609,12 +1610,18 @@ export default function App() {
                       <h2 style={{ fontSize: 16 }}>Multi-Agent 5-Hour &amp; Weekly Usage Limits</h2>
                       <button
                         className="deck-btn"
+                        disabled={quotaRefreshing}
+                        title="Asks Antigravity for fresh figures and re-reads the Claude and Codex files. Claude and Codex only write new figures when one of their chats sends a message."
                         onClick={async () => {
-                          const snap = await window.omniTool.refreshQuotas();
-                          setTelemetry(snap);
+                          setQuotaRefreshing(true);
+                          try {
+                            setTelemetry(await window.omniTool.refreshQuotas());
+                          } finally {
+                            setQuotaRefreshing(false);
+                          }
                         }}
                       >
-                        ↻ Refresh Quotas Now
+                        {quotaRefreshing ? '↻ Refreshing…' : '↻ Refresh Quotas Now'}
                       </button>
                     </div>
 
@@ -1627,6 +1634,11 @@ export default function App() {
                         <QuotaBar window={q.claude.fiveHour} color="#f59e42" />
                         <QuotaBar window={q.claude.sevenDay} color="#f59e42" />
                         <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 8 }}>{q.claude.sourceNote}</p>
+                        <QuotaAge
+                          at={q.claude.updatedAt}
+                          staleAfterMin={15}
+                          staleHint="It may be out of date: this file only changes when a Claude Code chat in a terminal (with the status line) sends a message. Chats in the Claude desktop app do not update it."
+                        />
                       </div>
 
                       <div className="y2k-card">
@@ -1637,6 +1649,11 @@ export default function App() {
                         <QuotaBar window={q.codex.fiveHour} color="#22d3a6" />
                         <QuotaBar window={q.codex.weekly} color="#22d3a6" />
                         <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 8 }}>{q.codex.sourceNote}</p>
+                        <QuotaAge
+                          at={q.codex.updatedAt}
+                          staleAfterMin={15}
+                          staleHint="It may be out of date: Codex writes its usage only when one of its chats finishes a turn."
+                        />
                       </div>
 
                       <div className="y2k-card">
@@ -1649,6 +1666,11 @@ export default function App() {
                         <QuotaBar window={q.antigravity.externalFiveHour} color="#38e8ff" />
                         <QuotaBar window={q.antigravity.externalWeekly} color="#38e8ff" />
                         <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 8 }}>{q.antigravity.sourceNote}</p>
+                        <QuotaAge
+                          at={q.antigravity.updatedAt}
+                          staleAfterMin={5}
+                          staleHint="agy has not answered lately; press Refresh Quotas Now."
+                        />
                       </div>
                     </div>
                   </>
@@ -2508,7 +2530,7 @@ function QuotaBar({
   window: w,
   color
 }: {
-  window: { label: string; usedPercent: number; resetsAtIso: string | null; available: boolean };
+  window: { label: string; usedPercent: number; resetsAtIso: string | null; available: boolean; resetPassed?: boolean };
   color: string;
 }) {
   const pct = Math.max(0, Math.min(100, w.usedPercent));
@@ -2518,7 +2540,7 @@ function QuotaBar({
       <div className="quota-meter-top">
         <span>{w.label}</span>
         <strong style={{ fontFamily: 'Consolas, monospace' }}>
-          {w.available ? `${pct}% used` : 'N/A'}
+          {!w.available ? 'N/A' : w.resetPassed ? '0% (reset)' : `${pct}% used`}
         </strong>
       </div>
       <div className="quota-track">
@@ -2526,10 +2548,26 @@ function QuotaBar({
       </div>
       {w.resetsAtIso && (
         <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
-          Resets: {new Date(w.resetsAtIso).toLocaleString()}
+          {w.resetPassed
+            ? `Reset at ${new Date(w.resetsAtIso).toLocaleString()}; no newer reading yet`
+            : `Resets: ${new Date(w.resetsAtIso).toLocaleString()}`}
         </div>
       )}
     </div>
+  );
+}
+
+/** When a vendor's usage reading was taken, and a warning when it is old. */
+function QuotaAge({ at, staleAfterMin, staleHint }: { at: number | null; staleAfterMin: number; staleHint: string }) {
+  if (!at) return <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>No reading yet.</p>;
+  const mins = Math.max(0, Math.floor((Date.now() - at) / 60_000));
+  const ago = mins < 1 ? 'just now' : mins < 60 ? `${mins} min ago` : `${Math.floor(mins / 60)} h ${mins % 60} min ago`;
+  const stale = mins >= staleAfterMin;
+  return (
+    <p style={{ fontSize: 11, color: stale ? '#ffb347' : 'var(--text-muted)', marginTop: 4 }}>
+      Reading taken {new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} ({ago}).
+      {stale ? ` ${staleHint}` : ''}
+    </p>
   );
 }
 

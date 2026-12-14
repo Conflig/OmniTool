@@ -58,7 +58,8 @@ export function pollClaudeTelemetry(claudeDataDir: string | null, projectRoots: 
       const fh = parsed?.five_hour;
       const sd = parsed?.seven_day;
       quota = {
-        updatedAt: typeof parsed?.at === 'number' ? parsed.at : Date.now(),
+        // When the reading was taken: the status line's own stamp, else the file's write time.
+        updatedAt: typeof parsed?.at === 'number' ? parsed.at : fs.statSync(planLimitsPath).mtimeMs,
         fiveHour: {
           label: '5-Hour Window',
           usedPercent: Number(fh?.used_percentage ?? 0),
@@ -71,7 +72,7 @@ export function pollClaudeTelemetry(claudeDataDir: string | null, projectRoots: 
           resetsAtIso: sd?.resets_at ? new Date(Number(sd.resets_at) * 1000).toISOString() : null,
           available: Boolean(sd)
         },
-        sourceNote: 'Live from ~/.claude/state/plan-limits.json (statusLine)'
+        sourceNote: 'From ~/.claude/state/plan-limits.json, written by your Claude Code status line'
       };
     } catch {}
   }
