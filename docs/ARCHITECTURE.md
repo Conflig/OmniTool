@@ -49,6 +49,8 @@ Runs on Node.js 24 inside Electron 45.7:
 - **`desktopDockManager.ts`**: Spawns a single persistent C# Win32 helper (`OmniToolWinDock`) using `user32.dll`, `dwmapi.dll`, and `UIAutomationClient`. Uses owned windows (`GWLP_HWNDPARENT`) + `screen.dipToScreenRect` + DWM extended frame compensation to align real Claude, Codex, and Antigravity desktop windows pixel-flush inside OmniTool's right split slot, parking/releasing them cleanly on modal open or app exit. Also powers `SELECT_CHAT` and `SET_AGY_PROJECT`.
 - **`agentLauncher.ts`**: Dispatches `claude://` and `codex://` deep links (always in the project's work folder), automatically registers brand-new projects in Antigravity via `agy --new-project` when absent, and coordinates docking + exact chat selection.
 - **`notificationManager.ts`**: Loads real multi-resolution `.ico` icons (`resources/icons/{idle,working,reply,asking}.ico`) and 16×16 overlay badges, updating the Windows taskbar icon color live, flashing the frame, and firing clickable Windows toast notifications on new replies or `waiting` prompts.
+- **`telemetry/mindFeed.ts`, `mindTrail.ts`, `mindVitals.ts`**: the Mind tab's data, served on `hub:mind:snapshot` / `hub:mind:vitals` only while the tab asks: every agent of the active project (and its helpers) with its steps read incrementally from its transcript, its plan windows and context fill, and the CPU/GPU/RAM dials. See `docs/TELEMETRY_SPEC.md` section 4.
+- **`configMerge.ts`** (no Electron imports): `saveHubConfig` merges with the file on disk before writing, so projects added to `config.local.json` from outside while OmniTool runs are kept; projects removed in the app stay removed.
 - **`telemetry/telemetryEngine.ts`**: Polls lightweight read-only metadata every 2.2s (and `agy usage --json` every 90s), merges custom chat renames & hidden filters from `config.local.json`, and checks `Workspace Board.html` / `AGENTS.md` mtimes for live auto-refresh.
 
 ### Preload Bridge (`src/preload/index.ts`)
@@ -57,4 +59,39 @@ Exposes a minimal, strongly-typed `window.omniTool` API via `contextBridge.expos
 ### Renderer (`src/renderer/src/`)
 Pure React 19 + TypeScript + self-contained CSS custom properties (`themes.css`):
 - **`App.tsx`**: Project switcher, **New / Add Project** (named folder under the projects root, or any existing folder), **⚙ Project** settings (work folder, linked folders), Wiki tab (own back/forward stack, Home, Open in browser, Rebuild wiki), sidebar chat list with inline rename/remove/handoff & unread/needs-input badges, live-themed `Workspace Board.html` iframe with clickable relative file links, `Usage & Quotas`, `AGENTS.md` editor, Desktop Dock bar, and Setup & Paths modal.
-- **`components/ProjectMindView.tsx`**: Interactive 3D `<canvas>` constellation rendering one central Project Core surrounded by all active & recent Claude, Codex, and Antigravity agents with braided spark strands, faceted crystals, tool satellites, drag-to-orbit/zoom, and theme-aware Aurora Borealis rendering in Windows Vista mode.
+- **`components/ProjectMindView.tsx`** + **`components/mind/`**: the Mind tab. `graph.ts` (the map: agents as collaborators, shared file tree, clusters, stages), `renderer.ts` (canvas: core, crystals, strands, traces, thoughts per agent, limit marks, file tree / web shapes), `constellation.ts`, `stages.ts`, `archive.ts`, `web.ts`, `memory.ts`, `tone.ts` (Vista aurora green) and `mindLive.ts` (active-only rules: `LIVE_WINDOW_MS` 60 s with a 15 s fade, resting agents, agent colours, core mood). Settings live in `HubConfig.mind`. Ported from MIT code, see `THIRD_PARTY_NOTICES.md`.
+- **`utils/wikiTheme.ts`**: the wiki colours for each theme, posted to the Wiki frame (`omnitool-theme`) when the page says `omnitool-wiki-ready` and on every theme change.
+
+## First start, Setup check and the Getting started guide
+
+- **Demo data is off by default** (`demoTelemetry: false`). When it is on, the chat list, the Mind view and the
+  Demo button show a **DEMO DATA** badge so made-up agents never look real.
+- **Setup check** (`components/SetupCheck.tsx`, shown on first start and from the "Setup check" button): for
+  Claude, Codex and Antigravity whether the desktop app (URL protocol), the CLI and the data folder were found,
+  whether a working Python 3 is there (for "Rebuild wiki"; `findPython()` runs `--version`, so a Store
+  install-manager alias that runs is accepted and the stub that only opens the Store is not), and the projects
+  folder. Each missing item links to its page of the guide.
+- **New chat buttons** are greyed out for a helper with neither a desktop app nor a CLI (clicking opens Setup
+  check); a CLI-only helper stays enabled and its tooltip says it opens in a separate terminal window.
+- **Getting started guide**: `docs/guide/*.md` built by `npm run build:guide` (workspace-wiki builder,
+  `docs/guide/guide.wiki.config.json`) into `resources/guide-wiki`, which is committed so a build without
+  Python still has it; `build:win` rebuilds it first (warning only if Python is missing). electron-builder
+  packs it as `<resources>/guide-wiki`; `wikiProtocol` serves it as an extra allowed root. The Wiki tab shows it,
+  labelled "Getting started", when demo data is on, no project is selected, no agent was found, or a Setup check
+  link asked for a guide page. It gets the same theme colours as project wikis (`utils/wikiTheme.ts`).
+
+## Agent apps at start and Remote Control
+
+- `main/agentAutostart.ts`: when OmniTool starts (after its own window has loaded) it starts the installed
+  agent **desktop** apps, one after another 2.5 s apart: Claude Desktop (`claude://`), the Codex app
+  (`codex://`, ChatGPT.exe) and Antigravity (its exe, no folder argument). Setting `launchAgentsOnStart`
+  (default on, "Start agent apps with OmniTool" in Setup & Paths). An app that is already running is left
+  alone (process list by path, so the CLIs with the same exe names do not count); an agent turned off or
+  found only as a CLI is skipped (no terminal windows at start). Each new window is parked behind OmniTool
+  with the dock manager (`parkVendor`); only the agent of the selected chat is docked, and only when a dock
+  slot is showing. The result per agent ("running / started / not installed / turned off / setting off")
+  is logged and shown in Setup check.
+- Remote Control: CLI chats OmniTool opens for Claude and Antigravity get `--remote-control`. Claude Desktop
+  follows `remoteControlAtStartup` in Claude's `settings.json`; Antigravity's app has its own setting; Codex is
+  paired once in the ChatGPT app (Settings > Connections). Setup check shows these read-only; OmniTool never
+  changes agent settings and never touches Codex's app-server.

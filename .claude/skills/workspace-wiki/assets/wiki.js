@@ -1,3 +1,24 @@
+/* Host theme: OmniTool sends its theme colours into the Wiki tab with postMessage
+   {type:"omnitool-theme", theme:"<name>", vars:{"--bg":"#...", ...}} on every page load and theme
+   change. The wiki's colours are CSS variables, so setting them on :root restyles the page; the
+   last theme is kept in localStorage so the next page starts in it instead of flashing the
+   default. Opened in a plain browser, nothing arrives and the built-in light/dark colours stay. */
+(function(){
+var KEY="omnitool-wiki-theme";
+function apply(t){
+  if(!t||typeof t!=="object"||!t.vars)return;
+  var st=document.documentElement.style;
+  for(var k in t.vars){if(/^--[a-z0-9-]+$/i.test(k)&&typeof t.vars[k]==="string")st.setProperty(k,t.vars[k])}
+  if(t.theme)document.documentElement.setAttribute("data-host-theme",String(t.theme));
+}
+try{apply(JSON.parse(localStorage.getItem(KEY)||"null"))}catch(e){}
+window.addEventListener("message",function(e){
+  if(e.source!==window.parent||!e.data||e.data.type!=="omnitool-theme")return;
+  apply(e.data);
+  try{localStorage.setItem(KEY,JSON.stringify({theme:e.data.theme,vars:e.data.vars}))}catch(x){}
+});
+if(window.parent!==window){try{window.parent.postMessage({type:"omnitool-wiki-ready"},"*")}catch(e){}}
+})();
 (function(){
 var root=window.WIKI_ROOT||"./";
 var q=document.getElementById("q"),box=document.getElementById("results");

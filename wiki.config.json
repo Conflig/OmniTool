@@ -1,0 +1,38 @@
+{
+  "title": "OmniTool",
+  "subtitle": "project wiki",
+  "out": "wiki",
+  "projectRoot": ".",
+  "sources": [
+    {
+      "root": ".",
+      "mount": "",
+      "include": ["README.md", "SETUP.md", "AGENTS.md", "docs/**/*.md", ".claude/skills/*/SKILL.md"]
+    }
+  ],
+  "pages": [
+    { "path": "docs/guide/README.md", "name": "Getting started" },
+    { "path": "docs/guide/CLAUDE.md", "name": "Install Claude" },
+    { "path": "docs/guide/CODEX.md", "name": "Install Codex" },
+    { "path": "docs/guide/ANTIGRAVITY.md", "name": "Install Antigravity" },
+    { "path": "docs/guide/PYTHON.md", "name": "Install Python" },
+    { "path": "docs/guide/TROUBLESHOOTING.md", "name": "Troubleshooting" },
+    { "path": "README.md", "name": "OmniTool overview" },
+    { "path": "SETUP.md", "name": "Setup runbook" },
+    { "path": "AGENTS.md", "name": "Agent rules" },
+    { "path": "docs/ARCHITECTURE.md", "name": "Architecture" },
+    { "path": "docs/TELEMETRY_SPEC.md", "name": "Telemetry spec" },
+    { "path": "docs/GLOBAL_SKILLS_AND_TEMPLATES.md", "name": "Global skills and templates" },
+    { "path": "docs/PORTABLE_BUILD_GUIDE.md", "name": "Portable build guide" }
+  ],
+  "categories": [
+    { "id": "start", "name": "Getting started", "slug": "getting-started", "blurb": "Install a helper and get going.", "match": ["docs/guide/**", "README.md", "SETUP.md"] },
+    { "id": "how", "name": "How OmniTool works", "slug": "how-it-works", "blurb": "Design, telemetry and rules.", "match": ["AGENTS.md", "docs/ARCHITECTURE.md", "docs/TELEMETRY_SPEC.md", "docs/GLOBAL_SKILLS_AND_TEMPLATES.md"] },
+    { "id": "skills", "name": "Skills", "slug": "skills", "blurb": "Skills that ship with OmniTool.", "match": [".claude/skills/**"] },
+    { "id": "building", "name": "Building", "slug": "building", "blurb": "Packaging the app.", "match": ["docs/PORTABLE_BUILD_GUIDE.md"] }
+  ],
+  "fallbackCategory": "how",
+  "intro": "Documentation for <b>OmniTool</b>, the multi-agent project deck for Claude, Codex and Antigravity.",
+  "introNote": "{pages} pages, generated from the Markdown files in this repo. Press <kbd>/</kbd> to search.",
+  "footer": "Generated from the Markdown sources. Edit the sources, not this page."
+}

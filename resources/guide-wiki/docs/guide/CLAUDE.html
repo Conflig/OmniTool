@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude (Anthropic) - OmniTool — Getting started</title>
+<link rel="stylesheet" href="../../wiki.css">
+</head><body>
+<header class="top"><button id="navtoggle" aria-label="Menu">&#9776;</button>
+<a class="brand" href="../../index.html">OmniTool — Getting started</a>
+<div class="search"><input id="q" type="search" placeholder="Search the wiki (press / to focus)" autocomplete="off" spellcheck="false"><div id="results" hidden></div></div></header>
+<div class="layout"><nav class="side">
+<div class="logo"><a href="../../index.html">OmniTool — Getting started</a></div>
+<ul><li><a href="../../index.html">Main page</a></li></ul>
+<details><summary><a href="../../category/start.html">Start here</a> <span class="count">1</span></summary><ul>
+<li><a href="README.html">Getting started</a></li>
+</ul></details>
+<details open><summary><a href="../../category/install.html">Install a helper</a> <span class="count">4</span></summary><ul>
+<li><a href="CLAUDE.html" class="cur">Install Claude</a></li>
+<li><a href="CODEX.html">Install Codex</a></li>
+<li><a href="ANTIGRAVITY.html">Install Antigravity</a></li>
+<li><a href="PYTHON.html">Install Python</a></li>
+</ul></details>
+<details><summary><a href="../../category/help.html">Help</a> <span class="count">1</span></summary><ul>
+<li><a href="TROUBLESHOOTING.html">Troubleshooting</a></li>
+</ul></details>
+</nav>
+<main class="content">
+<article><div class="crumbs"><a href="../../index.html">Main page</a> &rsaquo; <a href="../../category/install.html">Install a helper</a></div><h1 class="title">Claude (Anthropic)</h1><p class="meta">Last changed 2026-12-14.</p><div class="toc"><b>Contents</b><ul><li><a href="#1-claude-desktop-app-recommended">1. Claude Desktop app (recommended)</a></li><li><a href="#2-claude-code-cli-optional-fallback">2. Claude Code CLI (optional fallback)</a></li><li><a href="#check-that-it-works">Check that it works</a></li><li><a href="#where-omnitool-finds-it">Where OmniTool finds it</a></li></ul></div><div class="body"><p>Claude needs a paid Claude plan (Pro, Max, Ultra, Team or Enterprise) or a Claude Console account. The free plan does not include Claude Code.</p>
+<h2 id="1-claude-desktop-app-recommended">1. Claude Desktop app (recommended)<a class="hl" href="#1-claude-desktop-app-recommended" title="Link to this section">#</a></h2>
+<ol>
+<li>Download it from the official page: <a href="https://claude.com/download" target="_blank" rel="noopener" class="ext">https://claude.com/download</a>. Under <strong>Windows</strong>, use the Download button, or the Microsoft Store badge on the same page.</li>
+<li>Run the installer, then open <strong>Claude</strong> from the Start menu.</li>
+<li>Sign in with your Anthropic account.</li>
+<li>Click the <strong>Code</strong> tab at the top of the sidebar. Choose a folder and send a short message. This is your first chat.</li>
+</ol>
+<p>Claude Desktop already includes Claude Code, so you do not need Node.js for it.</p>
+<p><em>Verified 2026-12-14</em> from <a href="https://claude.com/download" target="_blank" rel="noopener" class="ext">https://claude.com/download</a> and <a href="https://code.claude.com/docs/en/desktop-quickstart" target="_blank" rel="noopener" class="ext">https://code.claude.com/docs/en/desktop-quickstart</a>. The download page does not list Windows system requirements; check the official page if the installer refuses to run.</p>
+<h2 id="2-claude-code-cli-optional-fallback">2. Claude Code CLI (optional fallback)<a class="hl" href="#2-claude-code-cli-optional-fallback" title="Link to this section">#</a></h2>
+<p>Open <strong>PowerShell</strong> (the prompt starts with <code>PS C:\</code>) and run:</p>
+<pre data-lang="powershell"><code class="language-powershell">irm https://claude.ai/install.ps1 | iex</code></pre>
+<p>Or, in <strong>CMD</strong> (prompt without <code>PS</code>):</p>
+<pre data-lang="batch"><code class="language-batch">curl -fsSL https://claude.ai/install.cmd -o install.cmd &amp;&amp; install.cmd &amp;&amp; del install.cmd</code></pre>
+<p>Another way is WinGet: <code>winget install Anthropic.ClaudeCode</code>.</p>
+<p>Needs Windows 10 (version 1809) or newer, 4 GB RAM. You do not need administrator rights. Git for Windows is optional.</p>
+<p>Then <strong>close the terminal, open a new one</strong>, go into a project folder, and run <code>claude</code>. It asks you to sign in in your browser the first time.</p>
+<p><em>Verified 2026-12-14</em> from <a href="https://code.claude.com/docs/en/setup" target="_blank" rel="noopener" class="ext">https://code.claude.com/docs/en/setup</a> and <a href="https://code.claude.com/docs/en/quickstart" target="_blank" rel="noopener" class="ext">https://code.claude.com/docs/en/quickstart</a>.</p>
+<h2 id="check-that-it-works">Check that it works<a class="hl" href="#check-that-it-works" title="Link to this section">#</a></h2>
+<ul>
+<li>In a new terminal: <code>claude --version</code>. It prints a version number followed by <code>(Claude Code)</code>.</li>
+<li>For more detail: <code>claude doctor</code>.</li>
+<li>The link: press <strong>Win + R</strong>, type <code>claude://code/new</code> and press Enter. Claude Desktop should open. If nothing opens, the desktop app is not installed (or not registered yet). OmniTool uses the same kind of link.</li>
+</ul>
+<h2 id="where-omnitool-finds-it">Where OmniTool finds it<a class="hl" href="#where-omnitool-finds-it" title="Link to this section">#</a></h2>
+<ul>
+<li>The desktop app: through the <code>claude://</code> link registered by Windows.</li>
+<li>The CLI: on your PATH, or in <code>%USERPROFILE%\.local\bin</code>, or in <code>%APPDATA%\npm</code>.</li>
+<li>Your chats and limits: in <code>%USERPROFILE%\.claude</code> (or the folder in <code>CLAUDE_CONFIG_DIR</code>). OmniTool only reads it.</li>
+</ul>
+<p>Problems? See <a href="TROUBLESHOOTING.html">Troubleshooting</a>. Back to <a href="README.html">Getting started</a>.</p></div><section class="backlinks"><h2>What links here</h2><ul><li><a href="README.html">Getting started</a></li><li><a href="TROUBLESHOOTING.html">Troubleshooting</a></li></ul></section></article>
+<footer class="foot">OmniTool getting-started guide. Edit docs/guide/*.md, then rebuild.</footer>
+</main></div>
+<script>window.WIKI_ROOT="../../";</script>
+<script src="../../wiki.js"></script>
+</body></html>

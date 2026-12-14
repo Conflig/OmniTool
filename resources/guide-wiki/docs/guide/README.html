@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Getting started - OmniTool — Getting started</title>
+<link rel="stylesheet" href="../../wiki.css">
+</head><body>
+<header class="top"><button id="navtoggle" aria-label="Menu">&#9776;</button>
+<a class="brand" href="../../index.html">OmniTool — Getting started</a>
+<div class="search"><input id="q" type="search" placeholder="Search the wiki (press / to focus)" autocomplete="off" spellcheck="false"><div id="results" hidden></div></div></header>
+<div class="layout"><nav class="side">
+<div class="logo"><a href="../../index.html">OmniTool — Getting started</a></div>
+<ul><li><a href="../../index.html">Main page</a></li></ul>
+<details open><summary><a href="../../category/start.html">Start here</a> <span class="count">1</span></summary><ul>
+<li><a href="README.html" class="cur">Getting started</a></li>
+</ul></details>
+<details><summary><a href="../../category/install.html">Install a helper</a> <span class="count">4</span></summary><ul>
+<li><a href="CLAUDE.html">Install Claude</a></li>
+<li><a href="CODEX.html">Install Codex</a></li>
+<li><a href="ANTIGRAVITY.html">Install Antigravity</a></li>
+<li><a href="PYTHON.html">Install Python</a></li>
+</ul></details>
+<details><summary><a href="../../category/help.html">Help</a> <span class="count">1</span></summary><ul>
+<li><a href="TROUBLESHOOTING.html">Troubleshooting</a></li>
+</ul></details>
+</nav>
+<main class="content">
+<article><div class="crumbs"><a href="../../index.html">Main page</a> &rsaquo; <a href="../../category/start.html">Start here</a></div><h1 class="title">Getting started</h1><p class="meta">Last changed 2026-12-14.</p><div class="toc"><b>Contents</b><ul><li><a href="#the-three-helpers">The three helpers</a></li><li><a href="#the-quickest-route">The quickest route</a></li><li><a href="#what-if-nothing-is-installed">What if nothing is installed?</a></li><li><a href="#optional-python">Optional: Python</a></li><li><a href="#something-wrong">Something wrong?</a></li></ul></div><div class="body"><p>OmniTool is one window for your projects and your AI coding helpers. You pick a project at the top, and OmniTool shows its chats, its wiki, its docs and a live "Mind" view of what the helpers are doing.</p>
+<p>OmniTool does <strong>not</strong> think for you. It has no AI inside, no account and no API key of its own. It opens the <strong>real apps</strong> you already use, signed in with <strong>your own accounts</strong>, and docks them inside its split view. It also reads the helpers' log files on your PC (read-only) to show your chats, the Mind view and your usage limits.</p>
+<p>That is why you need <strong>at least one</strong> of the three helpers installed and used once.</p>
+<h2 id="the-three-helpers">The three helpers<a class="hl" href="#the-three-helpers" title="Link to this section">#</a></h2>
+<div class="tablewrap"><table class="wikitable">
+<thead><tr><th>Helper</th><th>Made by</th><th>Install this (best)</th><th>Fallback</th><th>What you get in OmniTool</th></tr></thead>
+<tbody>
+<tr><td><strong>Claude</strong></td><td>Anthropic</td><td>Claude Desktop app</td><td>Claude Code CLI (<code>claude</code>)</td><td>Chats, docked app, usage limits, Mind view. See <a href="CLAUDE.html">Claude</a></td></tr>
+<tr><td><strong>Codex</strong></td><td>OpenAI</td><td>ChatGPT / Codex desktop app for Windows</td><td>Codex CLI (<code>codex</code>)</td><td>Chats, docked app, Mind view. See <a href="CODEX.html">Codex</a></td></tr>
+<tr><td><strong>Antigravity</strong></td><td>Google</td><td>Antigravity desktop app</td><td>Antigravity CLI (<code>agy</code>)</td><td>Chats, docked app, Mind view. See <a href="ANTIGRAVITY.html">Antigravity</a></td></tr>
+</tbody></table></div>
+<ul>
+<li><strong>Desktop app</strong> = a normal Windows program. OmniTool opens it with a link (<code>claude://</code>, <code>codex://</code>, <code>antigravity://</code>) and docks its window next to your work. This is the best way.</li>
+<li><strong>CLI</strong> = a text tool you run in a terminal. If the desktop app is missing, OmniTool opens the CLI in a <strong>separate terminal window</strong> instead (it is not docked).</li>
+<li>The CLI also helps in small ways: for Antigravity, OmniTool uses <code>agy</code> to register your project, and the data folders (<code>.claude</code>, <code>.codex</code>, <code>.gemini</code> in your user folder) are created by the apps and CLIs.</li>
+</ul>
+<p>You only need one helper to start. You can add the others later.</p>
+<h2 id="the-quickest-route">The quickest route<a class="hl" href="#the-quickest-route" title="Link to this section">#</a></h2>
+<ol>
+<li>Install <strong>one</strong> desktop app: <a href="CLAUDE.html">Claude</a>, <a href="CODEX.html">Codex</a> or <a href="ANTIGRAVITY.html">Antigravity</a>.</li>
+<li>Open it and <strong>sign in</strong> with your own account.</li>
+<li>Start <strong>one chat</strong> in any project folder and send a short message. This creates the log files OmniTool reads.</li>
+<li><strong>Restart OmniTool.</strong> It now finds the helper and shows your real chats.</li>
+</ol>
+<h2 id="what-if-nothing-is-installed">What if nothing is installed?<a class="hl" href="#what-if-nothing-is-installed" title="Link to this section">#</a></h2>
+<p>OmniTool still opens. The <strong>Setup check</strong> screen shows which helpers it found and links to the install pages here; the <strong>New chat</strong> buttons for missing helpers are greyed out. To look around first, switch on <strong>Demo: ON / OFF</strong> in the top bar: it fills OmniTool with pretend chats and limits, marked <strong>DEMO DATA</strong>. Nothing in demo mode is real, and you cannot talk to a helper until you install one.</p>
+<h2 id="optional-python">Optional: Python<a class="hl" href="#optional-python" title="Link to this section">#</a></h2>
+<p>The <strong>Rebuild wiki</strong> button needs Python 3. Everything else works without it. See <a href="PYTHON.html">Python</a>.</p>
+<h2 id="something-wrong">Something wrong?<a class="hl" href="#something-wrong" title="Link to this section">#</a></h2>
+<p>See <a href="TROUBLESHOOTING.html">Troubleshooting</a>.</p></div><section class="backlinks"><h2>What links here</h2><ul><li><a href="ANTIGRAVITY.html">Install Antigravity</a></li><li><a href="CLAUDE.html">Install Claude</a></li><li><a href="CODEX.html">Install Codex</a></li><li><a href="PYTHON.html">Install Python</a></li><li><a href="TROUBLESHOOTING.html">Troubleshooting</a></li></ul></section></article>
+<footer class="foot">OmniTool getting-started guide. Edit docs/guide/*.md, then rebuild.</footer>
+</main></div>
+<script>window.WIKI_ROOT="../../";</script>
+<script src="../../wiki.js"></script>
+</body></html>

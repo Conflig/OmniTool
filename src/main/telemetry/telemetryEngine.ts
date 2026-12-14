@@ -13,6 +13,8 @@ import { getProjectChatRoots } from '../projectPaths';
 export class TelemetryEngine {
   private sparklineHistory: number[] = Array(28).fill(0);
   private tickerIdx = 0;
+  /** The latest snapshot, for the Mind view (it reads transcripts only while it is open). */
+  public lastSnapshot: TelemetrySnapshot | null = null;
 
   public forceQuotaRefresh(config: HubConfig): void {
     refreshAntigravityQuotaAsync(config.agents.antigravity.binaryPath, true);
@@ -109,7 +111,7 @@ export class TelemetryEngine {
           antigravity: agyRes.quota
         };
 
-    return {
+    this.lastSnapshot = {
       timestamp: Date.now(),
       activeProjectPath: activePath,
       activeProjectRoots: projectRoots,
@@ -123,6 +125,7 @@ export class TelemetryEngine {
       workers,
       quotas
     };
+    return this.lastSnapshot;
   }
 
   private buildDemoTelemetry(projectPath: string): { sessions: SessionSummary[]; workers: ActiveWorkerDetail[] } {

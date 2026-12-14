@@ -88,3 +88,50 @@ Scans and deduplicates conversations across **both** `$HOME/.gemini/antigravity`
 Polled asynchronously every 90s (and on manual refresh):
 - **Pool A (`Gemini Models`):** `gemini-5h` & `gemini-weekly` (`used = (1 - remaining_fraction) * 100`, `reset_time`)
 - **Pool B (`Claude and GPT models`):** `3p-5h` & `3p-weekly` (`used = (1 - remaining_fraction) * 100`, `reset_time`)
+
+## 4. Mind view (`src/main/telemetry/mindFeed.ts`, `mindTrail.ts`, `mindVitals.ts`)
+
+The Mind tab reads the same transcripts as the watchers, **read-only and only while the tab is open**
+(the renderer asks over `hub:mind:snapshot` about every 2 s; nothing is read when it is closed).
+
+### Which agents
+- Every session in `TelemetrySnapshot.sessions` (already filtered to the active project: cwd inside
+  `rootPath` or `workDir`) that has a transcript. The watchers add `transcriptPath` to each session,
+  and the Codex watcher adds `parentId` from `thread_spawn_edges`.
+- **Active only (default):** sessions working or waiting, plus sessions updated in the last 10 minutes
+  (they rest as small crystals). **Full mind:** sessions updated in the last 8 hours
+  (`FULL_PERIOD_HOURS`). At most 8 agents, 6 helpers each.
+- **Claude helpers:** `<project dir>/<sessionId>/subagents/agent-*.jsonl` with `agent-*.meta.json`
+  (`description`, `agentType`, `toolUseId`, `requestShape`, `finished`). The launching step is found
+  by `toolUseId` only. A background helper is running until `finished` is true; one that never says so
+  stops counting 30 minutes after its last write when its chat is idle. Helper records carry
+  `isSidechain: true`; they are read with the side-chain filter off.
+- **Codex helpers:** child threads from `thread_spawn_edges`, each with its own rollout.
+
+### Steps (`mindTrail.ts`)
+Each transcript becomes ask / tool / thought / reply steps: tool calls with the file (and `+added
+−removed` lines from the edit input, replaced by Claude's `toolUseResult.structuredPatch` when present),
+search, command (Claude's `description` as the readable name), site, MCP app, task list and helper
+launches; Claude `thinking` blocks, Codex `reasoning` items (readable summary only; encrypted reasoning
+gives nothing) and Antigravity `PLANNER_RESPONSE.thinking`. Claude rewinds are followed (`activeBranch`).
+CLI-injected text (system reminders, slash command echoes, AGENTS.md injection) is not a prompt.
+
+### Reading cost
+- Files are read incrementally: the first read takes the last 4 MB, later polls only the appended
+  bytes. A last line without its newline is left for the next poll. Claude records are slimmed on read
+  (tool results lose their text, a patch keeps only its +/- markers), at most 9000 records per file.
+- At most 240 steps per agent in full mind, 60 in active only. Files unused for 15 minutes leave the cache.
+
+### Limits per agent
+| Figure | Claude | Codex | Antigravity |
+|---|---|---|---|
+| 5-hour / weekly plan | `~/.claude/state/plan-limits.json` (`five_hour`, `seven_day`) | rollout `token_count.rate_limits` (`primary`, `secondary`) | `agy usage --json`, the pool of the chat's model (Gemini, or Claude/GPT) |
+| Context fill | last reply's `input + cache_creation + cache_read`; window 200k, 1M once the chat passed 200k (estimated) | last `token_count.info.last_token_usage.input_tokens` / `model_context_window` | `gen_metadata` context used / max, else the last planner response's tokens |
+
+A window marked unavailable, or not recorded, is shown as **unknown**; nothing is guessed. A window
+whose reset time has passed counts as 0%. The core's black hole uses the highest 5-hour share among
+working agents; each crystal has its own context arc and dark disc.
+
+### Computer dials (`mindVitals.ts`, `hub:mind:vitals`)
+Only while the dials are on: RAM from Node, CPU from one `typeperf "\Processor Information(_Total)\% Processor Utility"`
+run (Node's processor times as a fallback), GPU from one `nvidia-smi --query-gpu=...` run. No GPU reading = unknown.

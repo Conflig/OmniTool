@@ -53,6 +53,15 @@ const omniToolApi = {
     return () => ipcRenderer.removeListener('hub:dock:status', handler);
   },
   refreshQuotas: () => ipcRenderer.invoke('hub:quota:refresh'),
+  mindSnapshot: (fullMind: boolean) => ipcRenderer.invoke('hub:mind:snapshot', fullMind),
+  mindVitals: () => ipcRenderer.invoke('hub:mind:vitals'),
+  guideInfo: () => ipcRenderer.invoke('hub:guide:info'),
+  agentStartReport: () => ipcRenderer.invoke('hub:agents:startReport'),
+  onAgentsStarted: (cb: (report: unknown) => void) => {
+    const handler = (_e: unknown, report: unknown) => cb(report);
+    ipcRenderer.on('hub:agents:started', handler);
+    return () => ipcRenderer.removeListener('hub:agents:started', handler);
+  },
   openPathInExplorer: (targetPath: string) => ipcRenderer.invoke('hub:shell:openPath', targetPath),
   openDocLink: (payload: { projectRoot: string; href: string }) => ipcRenderer.invoke('hub:shell:openDocLink', payload),
   testNotification: () => ipcRenderer.invoke('hub:notifications:test'),

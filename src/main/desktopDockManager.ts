@@ -915,6 +915,29 @@ export class DesktopDockManager {
     return status;
   }
 
+  /**
+   * Finds a vendor's window and parks it behind OmniTool without docking or activating it
+   * (used after starting the agent apps with OmniTool). The docked window is left as it is.
+   */
+  public async parkVendor(vendor: VendorId, retries = 10, delayMs = 450): Promise<boolean> {
+    if (process.platform !== 'win32') return false;
+    const ownerHwnd = this.getMainHwndString();
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        const res = await this.sendCommand(`FIND\t${vendor}\t${ownerHwnd}`);
+        if (res.startsWith('OK\t')) {
+          const hwnd = res.split('\t')[1];
+          if (hwnd !== this.dockedHwnd) await this.sendCommand(`PARK\t${hwnd}\t${ownerHwnd}`);
+          return true;
+        }
+      } catch {
+        return false;
+      }
+      if (attempt < retries) await new Promise((r) => setTimeout(r, delayMs));
+    }
+    return false;
+  }
+
   public async applyBounds(bounds: EmbedBoundsPayload): Promise<void> {
     this.lastSlotBounds = bounds;
     if (process.platform !== 'win32') return;

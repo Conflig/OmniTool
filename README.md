@@ -18,8 +18,11 @@ Instead of scraping terminal PTY output or embedding broken webviews, OmniTool d
   - Resolves local relative images (`.webp`, `.png`, `.jpg`, `.svg`, `.gif`, `.avif`) in memory so sandboxed iframes always display reference assets cleanly.
   - Clicking any relative `<a href="...">` project link opens that file or folder directly on your PC.
   - Auto-refreshes live within ~2 seconds whenever any agent edits `Workspace Board.html` or `AGENTS.md`.
-- **Interactive 3D Project Mind (`ProjectMindView.tsx`):**
-  - One breathing 3D Project Core surrounded by all active & recent Claude, Codex, and Antigravity agents working on the current project, with braided neural spark strands, faceted crystals, tool satellites, drag-to-orbit/zoom, and a floating inspector with 1-click **Open & Dock**.
+- **Project Mind (`ProjectMindView.tsx`, `components/mind/`):**
+  - One living map of every Claude, Codex and Antigravity chat working in the project at once: the project core (a lava lamp while agents think, a black hole sized by the plan used), one crystal per agent in its own colour with braided strands (helpers hang off their parent), the files each touches with their `+/−` line counts grouped by folder, its steps, and its readable thinking floating over what it works on, with the agent's name.
+  - **Active only** by default: places fade out a minute after their last step and idle agents rest, then leave. **Show full mind** (remembered in settings) shows the last 8 hours.
+  - Usage limits for every agent: 5-hour and weekly plan and context fill, on each crystal and in the strip at the bottom ("unknown" when the provider gives no figure). CPU / GPU / RAM dials.
+  - Inspector (activity, agents with **Open & Dock**, changed files), drag to orbit, zoom, and calm / still motion settings.
 - **Chat Management, Cross-Agent Handoff & Skills Sync:**
   - Clean chat titles (no raw hex UUIDs), inline **Rename (`✎`)**, **Remove (`✕` with Restore)**, and **Cross-Agent Handoff (`⇄`)** across Claude ↔ Codex ↔ Antigravity.
   - **Per-skill linking** of OmniTool's own skills (`.claude/skills` in this repo) and the shared `<projectsRoot>/Global skills` into `~/.claude/skills` and `~/.agents/skills` (one junction per skill; existing folders are never replaced), plus **per-project `.claude/skills ↔ .agents/skills` junction sync**.
@@ -30,6 +33,25 @@ Instead of scraping terminal PTY output or embedding broken webviews, OmniTool d
 ---
 
 ## Quickstart
+
+### First start of the app
+
+On first start OmniTool opens **Setup check**: which helpers it found (desktop app, CLI, data folder for
+Claude, Codex and Antigravity), whether Python is there (only needed for "Rebuild wiki"), and the projects
+folder. Each missing item has a "How to install" link to the packed **Getting started** guide, which the Wiki
+tab also shows while no project is selected, no helper is found, or demo data is on. The "Setup check" button
+at the top opens it again. Demo data is **off** by default; when it is on (**Demo: ON**) the chat list and the
+Mind view carry a **DEMO DATA** badge. New-chat buttons are greyed out for a helper that is not installed; a
+helper found only as a CLI opens in a separate terminal window.
+
+OmniTool also starts the installed agent desktop apps when it starts ("Start agent apps with OmniTool" in
+Setup & Paths, on by default): an app already running is left alone, CLI-only agents are not started, and the
+windows wait behind OmniTool. CLI chats OmniTool opens for Claude and Antigravity use `--remote-control`, so they
+can be continued from the phone or web; Setup check shows each agent's Remote Control state (read only).
+
+The guide's source is `docs/guide/*.md`; `npm run build:guide` rebuilds `resources/guide-wiki` (needs Python,
+`build:win` runs it first and only warns without Python). The built guide is kept in the repo so a build without
+Python still has it.
 
 ### Option A: Agent-Guided Setup (Recommended — 60 seconds)
 
@@ -83,6 +105,14 @@ See [`docs/PORTABLE_BUILD_GUIDE.md`](docs/PORTABLE_BUILD_GUIDE.md) for details o
 | [`docs/TELEMETRY_SPEC.md`](docs/TELEMETRY_SPEC.md) | Verified read-only file schemas, SQLite queries, Protobuf `gen_metadata` wire tags, and quota formulas |
 | [`docs/GLOBAL_SKILLS_AND_TEMPLATES.md`](docs/GLOBAL_SKILLS_AND_TEMPLATES.md) | Projects root layout, work/linked folders, the three skill levels and per-skill linking, the Wiki tab and `Workspace Board.html` |
 | [`docs/PORTABLE_BUILD_GUIDE.md`](docs/PORTABLE_BUILD_GUIDE.md) | Compiling, icon generation, pinning, and upgrading portable Windows builds |
+
+---
+
+## Third-party code
+
+The Mind view's renderer and map (`src/renderer/src/components/mind/`) and its transcript reader
+(`src/main/telemetry/mindTrail.ts`, `mindVitals.ts`) are adapted from the MIT-licensed constellation
+plugin of github.com/Conflig/MIND. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 ---
 

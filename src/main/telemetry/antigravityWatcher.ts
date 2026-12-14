@@ -242,7 +242,8 @@ export function pollAntigravityTelemetry(
             tokPerSec: activeNow ? tokPerSec : (existingSession?.tokPerSec || 0),
             speedKind: tokPerSec > 0 ? 'exact' : (existingSession?.speedKind || 'idle'),
             lastActivity: lastTool !== 'Ready' ? lastTool : (existingSession?.lastActivity || lastTool),
-            workerRole: 'foreground'
+            workerRole: 'foreground',
+            transcriptPath: fs.existsSync(transcriptPath) ? transcriptPath : existingSession?.transcriptPath
           });
         }
 

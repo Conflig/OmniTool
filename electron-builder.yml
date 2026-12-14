@@ -9,6 +9,10 @@ files:
   - "!docs/*"
   - "!electron.vite.config.*"
   - "!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}"
+  # Build outputs and the project's own wiki never go into the app (a build into dist-next
+  # would otherwise pack the whole previous dist/ build into app.asar).
+  - "!{dist,dist-next}/**"
+  - "!wiki/**"
 extraResources:
   - from: templates
     to: templates
@@ -16,6 +20,9 @@ extraResources:
     to: icons
   - from: SETUP.md
     to: SETUP.md
+  # The Getting started guide wiki (npm run build:guide), served to the Wiki tab.
+  - from: resources/guide-wiki
+    to: guide-wiki
 asarUnpack:
   - resources/**
 win:

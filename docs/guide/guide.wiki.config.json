@@ -1,0 +1,78 @@
+{
+  "title": "OmniTool — Getting started",
+  "subtitle": "",
+  "out": "../../resources/guide-wiki",
+  "projectRoot": "../..",
+  "sources": [
+    {
+      "root": ".",
+      "mount": "docs/guide",
+      "include": [
+        "*.md"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "path": "docs/guide/README.md",
+      "name": "Getting started"
+    },
+    {
+      "path": "docs/guide/CLAUDE.md",
+      "name": "Install Claude"
+    },
+    {
+      "path": "docs/guide/CODEX.md",
+      "name": "Install Codex"
+    },
+    {
+      "path": "docs/guide/ANTIGRAVITY.md",
+      "name": "Install Antigravity"
+    },
+    {
+      "path": "docs/guide/PYTHON.md",
+      "name": "Install Python"
+    },
+    {
+      "path": "docs/guide/TROUBLESHOOTING.md",
+      "name": "Troubleshooting"
+    }
+  ],
+  "categories": [
+    {
+      "id": "start",
+      "name": "Start here",
+      "slug": "start",
+      "blurb": "What OmniTool needs and the quickest route.",
+      "match": [
+        "docs/guide/README.md"
+      ]
+    },
+    {
+      "id": "install",
+      "name": "Install a helper",
+      "slug": "install",
+      "blurb": "Claude, Codex, Antigravity and Python.",
+      "match": [
+        "docs/guide/CLAUDE.md",
+        "docs/guide/CODEX.md",
+        "docs/guide/ANTIGRAVITY.md",
+        "docs/guide/PYTHON.md"
+      ]
+    },
+    {
+      "id": "help",
+      "name": "Help",
+      "slug": "help",
+      "blurb": "When something does not work.",
+      "match": [
+        "docs/guide/TROUBLESHOOTING.md"
+      ]
+    }
+  ],
+  "fallbackCategory": "start",
+  "intro": "How to get <b>OmniTool</b> working: it needs at least one AI helper (Claude, Codex or Antigravity) installed on your PC.",
+  "introNote": "{pages} pages. Start with <i>Getting started</i>. Press <kbd>/</kbd> to search.",
+  "footer": "OmniTool getting-started guide. Edit docs/guide/*.md, then rebuild.",
+  "showSource": false
+}

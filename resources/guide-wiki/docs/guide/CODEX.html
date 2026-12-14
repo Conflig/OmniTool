@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Codex (OpenAI) - OmniTool — Getting started</title>
+<link rel="stylesheet" href="../../wiki.css">
+</head><body>
+<header class="top"><button id="navtoggle" aria-label="Menu">&#9776;</button>
+<a class="brand" href="../../index.html">OmniTool — Getting started</a>
+<div class="search"><input id="q" type="search" placeholder="Search the wiki (press / to focus)" autocomplete="off" spellcheck="false"><div id="results" hidden></div></div></header>
+<div class="layout"><nav class="side">
+<div class="logo"><a href="../../index.html">OmniTool — Getting started</a></div>
+<ul><li><a href="../../index.html">Main page</a></li></ul>
+<details><summary><a href="../../category/start.html">Start here</a> <span class="count">1</span></summary><ul>
+<li><a href="README.html">Getting started</a></li>
+</ul></details>
+<details open><summary><a href="../../category/install.html">Install a helper</a> <span class="count">4</span></summary><ul>
+<li><a href="CLAUDE.html">Install Claude</a></li>
+<li><a href="CODEX.html" class="cur">Install Codex</a></li>
+<li><a href="ANTIGRAVITY.html">Install Antigravity</a></li>
+<li><a href="PYTHON.html">Install Python</a></li>
+</ul></details>
+<details><summary><a href="../../category/help.html">Help</a> <span class="count">1</span></summary><ul>
+<li><a href="TROUBLESHOOTING.html">Troubleshooting</a></li>
+</ul></details>
+</nav>
+<main class="content">
+<article><div class="crumbs"><a href="../../index.html">Main page</a> &rsaquo; <a href="../../category/install.html">Install a helper</a></div><h1 class="title">Codex (OpenAI)</h1><p class="meta">Last changed 2026-12-14.</p><div class="toc"><b>Contents</b><ul><li><a href="#1-the-desktop-app-recommended">1. The desktop app (recommended)</a></li><li><a href="#2-codex-cli-optional-fallback">2. Codex CLI (optional fallback)</a></li><li><a href="#check-that-it-works">Check that it works</a></li><li><a href="#where-omnitool-finds-it">Where OmniTool finds it</a></li></ul></div><div class="body"><p>Codex is included in ChatGPT plans (Plus, Pro, Business and others). You sign in with your ChatGPT account.</p>
+<h2 id="1-the-desktop-app-recommended">1. The desktop app (recommended)<a class="hl" href="#1-the-desktop-app-recommended" title="Link to this section">#</a></h2>
+<p>On Windows, the Codex app is part of the <strong>ChatGPT desktop app</strong>, from the Microsoft Store.</p>
+<ol>
+<li>Download: <a href="https://get.microsoft.com/installer/download/9PLM9XGG6VKS?cid=website_cta_psi" target="_blank" rel="noopener" class="ext">https://get.microsoft.com/installer/download/9PLM9XGG6VKS?cid=website_cta_psi</a>
+or, in PowerShell: <code>winget install --id 9PLM9XGG6VKS -s msstore</code></li>
+<li>Open it from the Start menu and sign in with your ChatGPT account.</li>
+<li>Open Codex, choose a project folder and send a short message. This is your first chat.</li>
+</ol>
+<p>Git is recommended (the review panel needs it).</p>
+<p><em>Verified 2026-12-14</em> from <a href="https://learn.chatgpt.com/docs/windows/windows-app.md" target="_blank" rel="noopener" class="ext">https://learn.chatgpt.com/docs/windows/windows-app.md</a>. That page does not list a minimum Windows version, and I could not confirm which ChatGPT plans include Codex on Windows, so check <a href="https://chatgpt.com/codex" target="_blank" rel="noopener" class="ext">https://chatgpt.com/codex</a> for your plan.</p>
+<h2 id="2-codex-cli-optional-fallback">2. Codex CLI (optional fallback)<a class="hl" href="#2-codex-cli-optional-fallback" title="Link to this section">#</a></h2>
+<p>In PowerShell:</p>
+<pre data-lang="powershell"><code class="language-powershell">powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"</code></pre>
+<p>Or, if you have Node.js: <code>npm install -g @openai/codex</code></p>
+<p>Open a new terminal, go to a project folder and run <code>codex</code>. Choose <strong>Sign in with ChatGPT</strong>.</p>
+<p><em>Verified 2026-12-14</em> from <a href="https://github.com/openai/codex" target="_blank" rel="noopener" class="ext">https://github.com/openai/codex</a> (its README). The OpenAI docs page for the CLI did not show its Windows tab to me, so the GitHub README is the source here.</p>
+<h2 id="check-that-it-works">Check that it works<a class="hl" href="#check-that-it-works" title="Link to this section">#</a></h2>
+<ul>
+<li><code>codex --version</code> prints a version number (standard for command-line tools; not shown on the official page I read, so if it fails, just run <code>codex</code> and look at the banner).</li>
+<li>The link: press <strong>Win + R</strong>, type <code>codex://threads/new</code> and press Enter. The Codex app should open.</li>
+</ul>
+<h2 id="where-omnitool-finds-it">Where OmniTool finds it<a class="hl" href="#where-omnitool-finds-it" title="Link to this section">#</a></h2>
+<ul>
+<li>The desktop app: through the <code>codex://</code> link.</li>
+<li>The CLI: on your PATH, in <code>%APPDATA%\npm</code>, or in <code>%USERPROFILE%\.local\bin</code>.</li>
+<li>Your chats: in <code>%USERPROFILE%\.codex</code> (or the folder in <code>CODEX_HOME</code>). OmniTool reads the newest <code>state_*.sqlite</code> file there, read-only.</li>
+</ul>
+<p>Problems? See <a href="TROUBLESHOOTING.html">Troubleshooting</a>. Back to <a href="README.html">Getting started</a>.</p></div><section class="backlinks"><h2>What links here</h2><ul><li><a href="README.html">Getting started</a></li><li><a href="TROUBLESHOOTING.html">Troubleshooting</a></li></ul></section></article>
+<footer class="foot">OmniTool getting-started guide. Edit docs/guide/*.md, then rebuild.</footer>
+</main></div>
+<script>window.WIKI_ROOT="../../";</script>
+<script src="../../wiki.js"></script>
+</body></html>

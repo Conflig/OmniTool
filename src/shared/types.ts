@@ -42,6 +42,110 @@ export interface HubConfig {
   sessionTitles?: Record<string, string>;
   hiddenSessionIds?: string[];
   notificationsEnabled?: boolean;
+  /** Start the installed agent desktop apps when OmniTool starts (default true). */
+  launchAgentsOnStart?: boolean;
+  /** Mind view display settings (remembered between runs). */
+  mind?: MindSettings;
+}
+
+export interface MindSettings {
+  /** false = only what is active now (default); true = the full history of the session period. */
+  fullMind: boolean;
+  /** full = all motion, calm = slower, static = a still picture (reduced motion). */
+  motion: 'full' | 'calm' | 'static';
+  /** Glow strength, 10-100. */
+  glow: number;
+  /** Label size in px: 12, 14 or 16. */
+  labels: number;
+  /** auto = the map turns into a file tree / web while files are searched; tree = task tree; constellation = never. */
+  shapes: 'auto' | 'tree' | 'constellation';
+  /** Show the CPU / GPU / RAM dials. */
+  vitals: boolean;
+}
+
+// ---- Mind view data (read-only, built from the agents' own transcripts; see docs/TELEMETRY_SPEC.md) ----
+
+export type MindTrailGroup = 'file' | 'search' | 'shell' | 'web' | 'agent' | 'tool' | 'image' | 'mcp';
+export interface MindPlanItem { text: string; status: 'pending' | 'in_progress' | 'completed'; active?: string }
+export interface MindTrailEvent {
+  id: string;
+  kind: 'ask' | 'reply' | 'tool' | 'thought';
+  at: string;
+  text?: string;
+  tool?: string;
+  group?: MindTrailGroup;
+  target?: string;
+  path?: string;
+  status?: 'running' | 'completed' | 'failed' | 'unknown';
+  turn?: string;
+  /** The agent (or helper) this step belongs to: MindAgent.key. */
+  actorId?: string;
+  actorName?: string;
+  change?: 'read' | 'edit';
+  added?: number;
+  removed?: number;
+  fullText?: string;
+  detail?: string;
+  technical?: string;
+  plan?: MindPlanItem[];
+  task?: { op: 'create' | 'update' | 'delete'; id?: string; text?: string; status?: MindPlanItem['status']; active?: string };
+  mcp?: string;
+  url?: string;
+  links?: { title: string; url: string }[];
+  http?: { code: number; bytes: number };
+}
+
+/** A plan usage window. usedPercent null = the provider gave no number (shown as "unknown"). */
+export interface MindPlanWindow { label: string; usedPercent: number | null; resetsAt: string | null }
+
+export interface MindAgent {
+  /** `${vendor}:${sessionId}` for an agent, `${parentKey}/${helperId}` for a helper. */
+  key: string;
+  vendor: VendorId;
+  sessionId: string;
+  /** Helpers: the agent that launched them, and the step that did (exact ids only, never guessed). */
+  parentKey?: string;
+  parentEventId?: string;
+  role: 'foreground' | 'subagent' | 'guardian';
+  name: string;
+  /** Title the desktop app shows, for selecting the chat when it is opened. */
+  rawTitle?: string;
+  model: string;
+  /** Agents: working / waiting / idle. Helpers: running / completed / failed / stopped. */
+  status: 'working' | 'waiting' | 'idle' | 'running' | 'completed' | 'failed' | 'stopped';
+  waitingFor?: string;
+  updatedAt: number;
+  /** Newest recorded step (ms), 0 when none. */
+  lastEventAt: number;
+  step?: string;
+  report?: string;
+  brief?: string;
+  usage?: { fresh: number; cached: number; output: number; calls: number } | null;
+  /** Context fill from the latest recorded request; null = unknown. */
+  context: { used: number; window: number; estimated: boolean } | null;
+  /** The account plan windows this agent draws on (5-hour and weekly). */
+  plan: { fiveHour: MindPlanWindow; weekly: MindPlanWindow; group?: string };
+  /** True when older steps were cut from this agent's window. */
+  truncated?: boolean;
+}
+
+export interface MindSnapshot {
+  projectId: string | null;
+  at: number;
+  fullMind: boolean;
+  /** Full mind: how far back the session period reaches, in hours. */
+  periodHours: number;
+  agents: MindAgent[];
+  /** Every agent's steps, ids already unique across agents, oldest first. */
+  trail: MindTrailEvent[];
+  isDemoData: boolean;
+}
+
+export interface MindVitalsReading {
+  at: number;
+  cpu: { load: number | null; threads: number };
+  ram: { used: number; total: number };
+  gpu: { name: string; load: number; memUsed: number | null; memTotal: number | null; temp: number | null } | null;
 }
 
 export type GlobalSkillLinkStatus =
@@ -121,6 +225,18 @@ export interface DiscoveredEnvironment {
     summariesDbExists: boolean;
   };
   candidateProjectPaths: string[];
+  /** A Python 3 that really runs (needed by "Rebuild wiki"), or null. */
+  python: string | null;
+  /** Whether each agent's data folder exists (it has been used on this computer). */
+  dataDirsFound: Record<VendorId, boolean>;
+  /** Claude settings.json remoteControlAtStartup (read only); null = not set / unreadable. */
+  claudeRemoteControl: boolean | null;
+}
+
+/** The Getting started guide packed with OmniTool (resources/guide-wiki), as omnitool-file: URLs. */
+export interface GuideWikiInfo {
+  indexUrl: string | null;
+  pages: Record<'readme' | 'claude' | 'codex' | 'antigravity' | 'python' | 'troubleshooting', string | null>;
 }
 
 export interface SessionSummary {
@@ -138,6 +254,10 @@ export interface SessionSummary {
   isSubagent?: boolean;
   workerRole?: 'foreground' | 'subagent' | 'guardian';
   remoteUrl?: string;
+  /** Main-process only: the transcript the Mind view reads (Claude .jsonl, Codex rollout, Antigravity transcript.jsonl). */
+  transcriptPath?: string;
+  /** Codex: the thread that spawned this one (thread_spawn_edges), when recorded. */
+  parentId?: string;
 }
 
 export interface ActiveWorkerDetail {
@@ -306,4 +426,18 @@ export interface EmbedBoundsPayload {
   width: number;
   height: number;
   visible: boolean;
+}
+
+/** What happened to one agent app when OmniTool started (see main/agentAutostart.ts). */
+export interface AgentStartEntry {
+  vendor: VendorId;
+  state: 'running' | 'started' | 'not-installed' | 'disabled' | 'off' | 'skipped' | 'failed';
+  detail: string;
+}
+export interface AgentStartReport {
+  /** launchAgentsOnStart at the time OmniTool started. */
+  enabled: boolean;
+  done: boolean;
+  entries: AgentStartEntry[];
+  at: number;
 }

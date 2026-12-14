@@ -65,6 +65,9 @@ CAT_RULES: list[tuple[str, list[str], list[tuple[str, list[str]]]]] = []
 FALLBACK_CAT = ""
 INTRO_HTML = ""
 INTRO_NOTE = "{pages} pages."
+# False for a wiki that ships to other people (e.g. packed into an app): hides the "Source:" line,
+# which shows the local path of the Markdown file.
+SHOW_SOURCE = True
 FOOTER = "Generated from the Markdown sources. Edit the sources, not this page."
 RESOURCES_DIR: Path | None = None
 RESOURCES_CAT = "resources"
@@ -107,7 +110,7 @@ def configure(cfg: dict, base: Path) -> None:
     """Load the config's settings into this module's globals. Relative paths resolve against `base`."""
     global ROOT, LINK_ROOTS, SITE_TITLE, SITE_SUBTITLE, DEFAULT_OUT, SOURCES, MOUNTS, FRIENDLY, ORDER
     global CATEGORIES, CAT_NAME, CAT_SLUG, CAT_BLURB, CAT_RULES, FALLBACK_CAT, INTRO_HTML, INTRO_NOTE
-    global FOOTER, RESOURCES_DIR, RESOURCES_CAT, THUMBS_DEFAULT, TASK_FILES
+    global SHOW_SOURCE, FOOTER, RESOURCES_DIR, RESOURCES_CAT, THUMBS_DEFAULT, TASK_FILES
 
     def path(p: str) -> Path:
         q = Path(p)
@@ -139,6 +142,7 @@ def configure(cfg: dict, base: Path) -> None:
     INTRO_HTML = cfg.get("intro", "")
     INTRO_NOTE = cfg.get("introNote", INTRO_NOTE)
     FOOTER = cfg.get("footer", FOOTER)
+    SHOW_SOURCE = bool(cfg.get("showSource", True))
     RESOURCES_DIR = path(res["dir"]) if res.get("dir") else None
     RESOURCES_CAT = res.get("category", "resources")
     THUMBS_DEFAULT = path(res["thumbnails"]) if res.get("thumbnails") else None
@@ -1228,12 +1232,13 @@ class Builder:
     def cat_pages(self, key: str) -> list[Page]:
         return sorted((p for p in self.site.pages.values() if p.cat == key), key=lambda p: p.order)
 
-    def sidebar(self, page: Page | None) -> str:
-        cur_out = page.out if page else "index.html"
+    def sidebar(self, page: Page | None, out: str = "index.html") -> str:
+        # category and other extra pages have no Page: their links must still be relative to where they are written
+        cur_out = page.out if page else out
         o = []
         o.append(f'<div class="logo"><a href="{rel_url(cur_out, "index.html")}">{esc(SITE_TITLE)}</a></div>')
         o.append(f'<ul><li><a href="{rel_url(cur_out, "index.html")}"'
-                 f'{" class=\"cur\"" if page is None else ""}>Main page</a></li></ul>')
+                 f'{" class=\"cur\"" if page is None and out == "index.html" else ""}>Main page</a></li></ul>')
         for key, name in CATEGORIES:
             pages = self.cat_pages(key)
             if not pages:
@@ -1275,7 +1280,7 @@ class Builder:
 <a class="brand" href="{root}index.html">{esc(SITE_TITLE)}{sub}</a>
 <div class="search"><input id="q" type="search" placeholder="Search the wiki (press / to focus)" autocomplete="off" spellcheck="false"><div id="results" hidden></div></div></header>
 <div class="layout"><nav class="side">
-{self.sidebar(page)}
+{self.sidebar(page, out)}
 </nav>
 <main class="content">
 {inner}
@@ -1323,8 +1328,11 @@ class Builder:
         crumbs = (f'<div class="crumbs"><a href="{rel_url(page.out, "index.html")}">Main page</a> &rsaquo; '
                   f'<a href="{rel_url(page.out, f"category/{CAT_SLUG[page.cat]}.html")}">{esc(CAT_NAME[page.cat])}</a></div>')
         date = datetime.date.fromtimestamp(page.mtime).isoformat()
-        meta = (f'<p class="meta">Source: <a class="file" href="{attr(page.source_url)}">{esc(page.source_label)}</a>'
-                f' (edit the {"Markdown" if page.kind == "md" else "JSON"} there). Last changed {date}.</p>')
+        if SHOW_SOURCE:
+            meta = (f'<p class="meta">Source: <a class="file" href="{attr(page.source_url)}">{esc(page.source_label)}</a>'
+                    f' (edit the {"Markdown" if page.kind == "md" else "JSON"} there). Last changed {date}.</p>')
+        else:
+            meta = f'<p class="meta">Last changed {date}.</p>'
         bl = ""
         srcs = sorted((site.pages[s] for s in site.backlinks.get(page.vpath, ()) if s in site.pages),
                       key=lambda p: p.name.lower())

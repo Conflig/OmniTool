@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Antigravity (Google) - OmniTool — Getting started</title>
+<link rel="stylesheet" href="../../wiki.css">
+</head><body>
+<header class="top"><button id="navtoggle" aria-label="Menu">&#9776;</button>
+<a class="brand" href="../../index.html">OmniTool — Getting started</a>
+<div class="search"><input id="q" type="search" placeholder="Search the wiki (press / to focus)" autocomplete="off" spellcheck="false"><div id="results" hidden></div></div></header>
+<div class="layout"><nav class="side">
+<div class="logo"><a href="../../index.html">OmniTool — Getting started</a></div>
+<ul><li><a href="../../index.html">Main page</a></li></ul>
+<details><summary><a href="../../category/start.html">Start here</a> <span class="count">1</span></summary><ul>
+<li><a href="README.html">Getting started</a></li>
+</ul></details>
+<details open><summary><a href="../../category/install.html">Install a helper</a> <span class="count">4</span></summary><ul>
+<li><a href="CLAUDE.html">Install Claude</a></li>
+<li><a href="CODEX.html">Install Codex</a></li>
+<li><a href="ANTIGRAVITY.html" class="cur">Install Antigravity</a></li>
+<li><a href="PYTHON.html">Install Python</a></li>
+</ul></details>
+<details><summary><a href="../../category/help.html">Help</a> <span class="count">1</span></summary><ul>
+<li><a href="TROUBLESHOOTING.html">Troubleshooting</a></li>
+</ul></details>
+</nav>
+<main class="content">
+<article><div class="crumbs"><a href="../../index.html">Main page</a> &rsaquo; <a href="../../category/install.html">Install a helper</a></div><h1 class="title">Antigravity (Google)</h1><p class="meta">Last changed 2026-12-14.</p><div class="toc"><b>Contents</b><ul><li><a href="#1-the-desktop-app-recommended">1. The desktop app (recommended)</a></li><li><a href="#2-the-agy-cli-optional">2. The agy CLI (optional)</a></li><li><a href="#check-that-it-works">Check that it works</a></li><li><a href="#where-omnitool-finds-it">Where OmniTool finds it</a></li></ul></div><div class="body"><p>You sign in with a Google account (personal Free, Pro or Ultra plan; business sign-in is also possible). Google Workspace accounts do not include Antigravity plans.</p>
+<h2 id="1-the-desktop-app-recommended">1. The desktop app (recommended)<a class="hl" href="#1-the-desktop-app-recommended" title="Link to this section">#</a></h2>
+<ol>
+<li>Download: <a href="https://antigravity.google/download" target="_blank" rel="noopener" class="ext">https://antigravity.google/download</a>. Choose <strong>Antigravity App</strong> for Windows, x64 or ARM64 (needs Windows 10 64-bit or Windows 11).</li>
+<li>Run the <code>.exe</code> and follow the setup wizard.</li>
+<li>Open Antigravity from the Start menu and click <strong>Sign in</strong>. Your browser opens; sign in with Google.</li>
+<li>Open a project folder and send a short message. This is your first chat.</li>
+</ol>
+<p>The page also offers an "Antigravity IDE" (a separate editor). OmniTool uses the <strong>App</strong>, so pick that one.</p>
+<p><em>Verified 2026-12-14</em> from <a href="https://antigravity.google/download" target="_blank" rel="noopener" class="ext">https://antigravity.google/download</a> and <a href="https://antigravity.google/docs/getting-started" target="_blank" rel="noopener" class="ext">https://antigravity.google/docs/getting-started</a>.</p>
+<h2 id="2-the-agy-cli-optional">2. The <code>agy</code> CLI (optional)<a class="hl" href="#2-the-agy-cli-optional" title="Link to this section">#</a></h2>
+<p>In PowerShell:</p>
+<pre data-lang="powershell"><code class="language-powershell">irm https://antigravity.google/cli/install.ps1 | iex</code></pre>
+<p>Or in CMD:</p>
+<pre data-lang="batch"><code class="language-batch">curl -fsSL https://antigravity.google/cli/install.cmd -o install.cmd &amp;&amp; install.cmd &amp;&amp; del install.cmd</code></pre>
+<p>It installs to <code>%LOCALAPPDATA%\agy\bin</code>. Open a new terminal and run <code>agy</code>. Sign in with <code>agy login</code> (or follow the prompt).</p>
+<p>OmniTool also uses <code>agy</code> quietly to <strong>register your project</strong> with Antigravity before opening it, so installing the CLI too is a good idea.</p>
+<p><em>Verified 2026-12-14</em> from <a href="https://antigravity.google/docs/cli" target="_blank" rel="noopener" class="ext">https://antigravity.google/docs/cli</a> and <a href="https://antigravity.google/docs/install" target="_blank" rel="noopener" class="ext">https://antigravity.google/docs/install</a>.</p>
+<h2 id="check-that-it-works">Check that it works<a class="hl" href="#check-that-it-works" title="Link to this section">#</a></h2>
+<ul>
+<li><code>agy --version</code> prints the version.</li>
+<li><code>agy login --status</code> shows if you are signed in.</li>
+<li>The link: the app registers <code>antigravity://</code> with Windows. OmniTool finds <code>Antigravity.exe</code> through it, or in <code>%LOCALAPPDATA%\Programs\antigravity</code>.</li>
+</ul>
+<h2 id="where-omnitool-finds-it">Where OmniTool finds it<a class="hl" href="#where-omnitool-finds-it" title="Link to this section">#</a></h2>
+<ul>
+<li>The app: the <code>antigravity://</code> registration, or <code>%LOCALAPPDATA%\Programs\antigravity\Antigravity.exe</code>.</li>
+<li>The CLI: on your PATH, in <code>%LOCALAPPDATA%\agy\bin</code>, or in <code>%USERPROFILE%\.local\bin</code>.</li>
+<li>Your chats: in <code>%USERPROFILE%\.gemini\antigravity-cli</code> (read-only).</li>
+</ul>
+<p>Problems? See <a href="TROUBLESHOOTING.html">Troubleshooting</a>. Back to <a href="README.html">Getting started</a>.</p></div><section class="backlinks"><h2>What links here</h2><ul><li><a href="README.html">Getting started</a></li><li><a href="TROUBLESHOOTING.html">Troubleshooting</a></li></ul></section></article>
+<footer class="foot">OmniTool getting-started guide. Edit docs/guide/*.md, then rebuild.</footer>
+</main></div>
+<script>window.WIKI_ROOT="../../";</script>
+<script src="../../wiki.js"></script>
+</body></html>

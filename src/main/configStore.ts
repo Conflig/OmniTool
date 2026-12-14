@@ -14,6 +14,11 @@ import {
 } from './resolveEnvironment';
 import { getProjectWorkDir, normalizeFsPath, pathToOmniFileUrl } from './projectPaths';
 import { linkGlobalSkills } from './globalSkills';
+import { mergeProjectsFromDisk, newProjectMergeState, type ProjectMergeState } from './configMerge';
+
+// What the app knew at its last load or save, so a save keeps projects added to the file from
+// outside and still lets a project removed in the app stay removed (configMerge.ts).
+let projectMergeState: ProjectMergeState | null = null;
 
 function getTemplatesRoot(): string {
   const packaged = path.join(process.resourcesPath || '', 'templates');
@@ -75,6 +80,7 @@ export async function loadOrCreateDefaultConfig(): Promise<{ config: HubConfig; 
   if (!isFirstRun && fs.existsSync(configPath)) {
     try {
       const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8')) as HubConfig;
+      projectMergeState = newProjectMergeState(parsed);
       // Auto-heal stale protocolRegistered/launchMode (e.g. MSIX protocols previously missed)
       const liveEnv = await discoverEnvironment(configPath, {
         claudeBin: parsed.agents?.claude?.binaryPath,
@@ -117,7 +123,9 @@ export async function loadOrCreateDefaultConfig(): Promise<{ config: HubConfig; 
     projectsRoot: env.projectsRootSuggested || '',
     // Empty = <projectsRoot>/Global skills
     globalSkillsDir: '',
-    demoTelemetry: true,
+    // Off by default: a new user should never mistake simulated agents for real ones.
+    demoTelemetry: false,
+    launchAgentsOnStart: true,
     agents: {
       claude: {
         enabled: Boolean(env.claude.protocolRegistered || env.claude.binary),
@@ -148,8 +156,24 @@ export async function loadOrCreateDefaultConfig(): Promise<{ config: HubConfig; 
   return { config: defaultConfig, isFirstRun: true, configPath };
 }
 
+function readConfigOnDisk(configPath: string): HubConfig | null {
+  try {
+    return JSON.parse(fs.readFileSync(configPath, 'utf8')) as HubConfig;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Writes the whole config. Before writing it re-reads the file and keeps projects that were
+ * added there from outside while OmniTool ran (they are added to `config` in memory too), unless
+ * the user removed that project in the app. Other fields are written as OmniTool holds them.
+ */
 export function saveHubConfig(config: HubConfig): string {
   const { configPath } = resolveConfigFilePath();
+  if (!Array.isArray(config.projects)) config.projects = [];
+  if (!projectMergeState) projectMergeState = newProjectMergeState(config);
+  mergeProjectsFromDisk(config, readConfigOnDisk(configPath), projectMergeState);
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
   const tmp = `${configPath}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(config, null, 2), 'utf8');

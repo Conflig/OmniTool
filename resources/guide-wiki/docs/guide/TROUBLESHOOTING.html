@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Troubleshooting - OmniTool — Getting started</title>
+<link rel="stylesheet" href="../../wiki.css">
+</head><body>
+<header class="top"><button id="navtoggle" aria-label="Menu">&#9776;</button>
+<a class="brand" href="../../index.html">OmniTool — Getting started</a>
+<div class="search"><input id="q" type="search" placeholder="Search the wiki (press / to focus)" autocomplete="off" spellcheck="false"><div id="results" hidden></div></div></header>
+<div class="layout"><nav class="side">
+<div class="logo"><a href="../../index.html">OmniTool — Getting started</a></div>
+<ul><li><a href="../../index.html">Main page</a></li></ul>
+<details><summary><a href="../../category/start.html">Start here</a> <span class="count">1</span></summary><ul>
+<li><a href="README.html">Getting started</a></li>
+</ul></details>
+<details><summary><a href="../../category/install.html">Install a helper</a> <span class="count">4</span></summary><ul>
+<li><a href="CLAUDE.html">Install Claude</a></li>
+<li><a href="CODEX.html">Install Codex</a></li>
+<li><a href="ANTIGRAVITY.html">Install Antigravity</a></li>
+<li><a href="PYTHON.html">Install Python</a></li>
+</ul></details>
+<details open><summary><a href="../../category/help.html">Help</a> <span class="count">1</span></summary><ul>
+<li><a href="TROUBLESHOOTING.html" class="cur">Troubleshooting</a></li>
+</ul></details>
+</nav>
+<main class="content">
+<article><div class="crumbs"><a href="../../index.html">Main page</a> &rsaquo; <a href="../../category/help.html">Help</a></div><h1 class="title">Troubleshooting</h1><p class="meta">Last changed 2026-12-14.</p><div class="toc"><b>Contents</b><ul><li><a href="#a-helper-shows-as-not-found">A helper shows as "not found"</a></li><li><a href="#the-link-opens-nothing">The link opens nothing</a></li><li><a href="#my-chats-do-not-appear">My chats do not appear</a></li><li><a href="#rebuild-wiki-does-nothing-or-says-python-is-missing">"Rebuild wiki" does nothing or says Python is missing</a></li><li><a href="#running-omnitool-from-source-the-doctor">Running OmniTool from source: the doctor</a></li></ul></div><div class="body"><h2 id="a-helper-shows-as-not-found">A helper shows as "not found"<a class="hl" href="#a-helper-shows-as-not-found" title="Link to this section">#</a></h2>
+<ol>
+<li>Did you install it? See <a href="CLAUDE.html">Claude</a>, <a href="CODEX.html">Codex</a> or <a href="ANTIGRAVITY.html">Antigravity</a>.</li>
+<li>Did you open it, sign in and <strong>start one chat</strong>? OmniTool reads the log files that first chat creates.</li>
+<li><strong>Restart OmniTool.</strong> It looks for the helpers when it starts.</li>
+<li>CLI only: open a <strong>new</strong> terminal and run <code>claude --version</code>, <code>codex --version</code> or <code>agy --version</code>. A terminal that was open during the install does not see the new command until you open a new one.</li>
+<li>If you installed the CLI in an unusual place, add that folder to your Windows PATH, then restart OmniTool.</li>
+</ol>
+<h2 id="the-link-opens-nothing">The link opens nothing<a class="hl" href="#the-link-opens-nothing" title="Link to this section">#</a></h2>
+<p>OmniTool opens the desktop apps with links: <code>claude://</code>, <code>codex://</code> and <code>antigravity://</code>. Test one: press <strong>Win + R</strong>, type the link (for example <code>claude://code/new</code>) and press Enter.</p>
+<ul>
+<li>Nothing happens: the desktop app is not installed, or Windows has not registered it. Open the app once, or reinstall it.</li>
+<li>Only the CLI is installed: that is fine. OmniTool then opens the CLI in a separate terminal window, not docked.</li>
+</ul>
+<h2 id="my-chats-do-not-appear">My chats do not appear<a class="hl" href="#my-chats-do-not-appear" title="Link to this section">#</a></h2>
+<ul>
+<li>Start at least one chat in the helper, in the project folder you chose, then restart OmniTool.</li>
+<li>Chats appear for a project when they ran in the project folder or its work folder.</li>
+<li>Demo mode is off unless you switched it on. While it is on and no real chat is found, you see demo chats marked <strong>DEMO DATA</strong>; the <strong>Demo: ON / OFF</strong> button in the top bar turns it off.</li>
+</ul>
+<h2 id="rebuild-wiki-does-nothing-or-says-python-is-missing">"Rebuild wiki" does nothing or says Python is missing<a class="hl" href="#rebuild-wiki-does-nothing-or-says-python-is-missing" title="Link to this section">#</a></h2>
+<p>Install Python 3 and check <code>python --version</code> and <code>where python</code>. See <a href="PYTHON.html">Python</a>.</p>
+<h2 id="running-omnitool-from-source-the-doctor">Running OmniTool from source: the doctor<a class="hl" href="#running-omnitool-from-source-the-doctor" title="Link to this section">#</a></h2>
+<p>If you run OmniTool from its source folder, a built-in check prints what it can find (Node, the three CLIs, your config, skill links):</p>
+<pre data-lang="powershell"><code class="language-powershell">npm run doctor</code></pre>
+<p>Lines starting with <code>[OK]</code> are fine. <code>[WARN]</code> lines say what to fix. It only reads; it changes nothing.</p>
+<p>Back to <a href="README.html">Getting started</a>.</p></div><section class="backlinks"><h2>What links here</h2><ul><li><a href="README.html">Getting started</a></li><li><a href="ANTIGRAVITY.html">Install Antigravity</a></li><li><a href="CLAUDE.html">Install Claude</a></li><li><a href="CODEX.html">Install Codex</a></li><li><a href="PYTHON.html">Install Python</a></li></ul></section></article>
+<footer class="foot">OmniTool getting-started guide. Edit docs/guide/*.md, then rebuild.</footer>
+</main></div>
+<script>window.WIKI_ROOT="../../";</script>
+<script src="../../wiki.js"></script>
+</body></html>

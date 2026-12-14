@@ -138,7 +138,8 @@ export class AgentLauncher {
 
     // Visible interactive terminal fallback if Claude Desktop isn't installed
     if (agentCfg.binaryPath) {
-      const cliArgs = req.sessionId ? ['--resume', req.sessionId] : [];
+      // --remote-control: the chat can be continued from the Claude phone/web app (Jakub, 2026-12-14).
+      const cliArgs = [...(req.sessionId ? ['--resume', req.sessionId] : []), '--remote-control'];
       if (process.platform === 'win32') {
         const child = spawn('cmd.exe', ['/c', 'start', '""', agentCfg.binaryPath, ...cliArgs], {
           cwd: req.projectPath,
@@ -346,7 +347,9 @@ export class AgentLauncher {
 
     // 2. Fallback: open visible terminal with agy CLI if Antigravity Desktop is not installed
     if (agentCfg.binaryPath) {
-      const cliArgs = req.sessionId ? ['--conversation', req.sessionId] : [];
+      // --remote-control: "Create a remote connection for the CLI session on start up", so the chat
+      // can be continued remotely (Jakub, 2026-12-14).
+      const cliArgs = [...(req.sessionId ? ['--conversation', req.sessionId] : []), '--remote-control'];
       if (process.platform === 'win32') {
         const child = spawn('cmd.exe', ['/c', 'start', '""', agentCfg.binaryPath, ...cliArgs], {
           cwd: req.projectPath,

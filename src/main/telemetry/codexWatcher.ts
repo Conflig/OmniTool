@@ -91,12 +91,14 @@ export function pollCodexTelemetry(codexDataDir: string | null, projectRoots: st
 
     // Map spawned child threads
     const childThreadIds = new Set<string>();
+    const parentOf = new Map<string, string>();
     try {
       const edges = stateDb.prepare(
-        `SELECT child_thread_id FROM thread_spawn_edges`
-      ).all() as Array<{ child_thread_id: string }>;
+        `SELECT parent_thread_id, child_thread_id FROM thread_spawn_edges`
+      ).all() as Array<{ parent_thread_id: string; child_thread_id: string }>;
       for (const e of edges) {
         if (e.child_thread_id) childThreadIds.add(e.child_thread_id);
+        if (e.child_thread_id && e.parent_thread_id) parentOf.set(e.child_thread_id, e.parent_thread_id);
       }
     } catch {}
 
@@ -259,7 +261,9 @@ export function pollCodexTelemetry(codexDataDir: string | null, projectRoots: st
         speedKind: rollingTokPerSec > 0 ? 'rolling' : 'idle',
         lastActivity: activity,
         isSubagent: workerRole !== 'foreground',
-        workerRole
+        workerRole,
+        transcriptPath: rolloutPath || undefined,
+        parentId: parentOf.get(threadId)
       });
 
       if (isWorking || Date.now() - updatedMs < 15 * 60 * 1000) {

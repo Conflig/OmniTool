@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Python (for "Rebuild wiki") - OmniTool — Getting started</title>
+<link rel="stylesheet" href="../../wiki.css">
+</head><body>
+<header class="top"><button id="navtoggle" aria-label="Menu">&#9776;</button>
+<a class="brand" href="../../index.html">OmniTool — Getting started</a>
+<div class="search"><input id="q" type="search" placeholder="Search the wiki (press / to focus)" autocomplete="off" spellcheck="false"><div id="results" hidden></div></div></header>
+<div class="layout"><nav class="side">
+<div class="logo"><a href="../../index.html">OmniTool — Getting started</a></div>
+<ul><li><a href="../../index.html">Main page</a></li></ul>
+<details><summary><a href="../../category/start.html">Start here</a> <span class="count">1</span></summary><ul>
+<li><a href="README.html">Getting started</a></li>
+</ul></details>
+<details open><summary><a href="../../category/install.html">Install a helper</a> <span class="count">4</span></summary><ul>
+<li><a href="CLAUDE.html">Install Claude</a></li>
+<li><a href="CODEX.html">Install Codex</a></li>
+<li><a href="ANTIGRAVITY.html">Install Antigravity</a></li>
+<li><a href="PYTHON.html" class="cur">Install Python</a></li>
+</ul></details>
+<details><summary><a href="../../category/help.html">Help</a> <span class="count">1</span></summary><ul>
+<li><a href="TROUBLESHOOTING.html">Troubleshooting</a></li>
+</ul></details>
+</nav>
+<main class="content">
+<article><div class="crumbs"><a href="../../index.html">Main page</a> &rsaquo; <a href="../../category/install.html">Install a helper</a></div><h1 class="title">Python (for "Rebuild wiki")</h1><p class="meta">Last changed 2026-12-14.</p><div class="toc"><b>Contents</b><ul><li><a href="#install">Install</a></li><li><a href="#check-that-it-works">Check that it works</a></li><li><a href="#how-omnitool-finds-it">How OmniTool finds it</a></li></ul></div><div class="body"><p>OmniTool's <strong>Rebuild wiki</strong> button turns your project's Markdown files into the Wiki tab. That is done by a small Python script. You only need Python if you use that button.</p>
+<p>You need <strong>Python 3.10 or newer</strong> (the wiki script says so).</p>
+<h2 id="install">Install<a class="hl" href="#install" title="Link to this section">#</a></h2>
+<ol>
+<li>Open <a href="https://www.python.org/downloads/windows/" target="_blank" rel="noopener" class="ext">https://www.python.org/downloads/windows/</a>. Python's recommended way on Windows is the <strong>Python install manager</strong>. It is also in the Microsoft Store: <a href="https://apps.microsoft.com/detail/9NQ7512CXL7T" target="_blank" rel="noopener" class="ext">https://apps.microsoft.com/detail/9NQ7512CXL7T</a>.</li>
+<li>Install it, then open a new terminal and type <code>python</code>. When it offers to add <code>%LocalAppData%\Python\bin</code> to your PATH, say yes.</li>
+<li>If you get a Python 3.10+ runtime with it, that is enough. If not, run <code>py install 3.15</code> (or another current version).</li>
+</ol>
+<p>Python 3.15 supports Windows 10 and newer.</p>
+<p><em>Verified 2026-12-14</em> from <a href="https://docs.python.org/3/using/windows.html" target="_blank" rel="noopener" class="ext">https://docs.python.org/3/using/windows.html</a> and <a href="https://www.python.org/downloads/windows/" target="_blank" rel="noopener" class="ext">https://www.python.org/downloads/windows/</a>.</p>
+<h2 id="check-that-it-works">Check that it works<a class="hl" href="#check-that-it-works" title="Link to this section">#</a></h2>
+<pre data-lang="powershell"><code class="language-powershell">python --version
+where python</code></pre>
+<p><code>python --version</code> should print <code>Python 3.10</code> or higher. <code>where python</code> lists where it lives. If <code>python</code> opens the Microsoft Store or says "not found", open Windows Settings and search <strong>Manage app execution aliases</strong>, and make sure the <strong>Python (default)</strong> aliases are on. Also try <code>py --version</code>.</p>
+<h2 id="how-omnitool-finds-it">How OmniTool finds it<a class="hl" href="#how-omnitool-finds-it" title="Link to this section">#</a></h2>
+<p>OmniTool tries <code>python</code>, then <code>python3</code>, then <code>py</code>, using <code>where.exe</code>. It skips the empty Microsoft Store placeholder <code>WindowsApps\python.exe</code>. The <code>py</code> launcher works even when the <code>python</code> placeholder is the only thing found.</p>
+<p>Back to <a href="README.html">Getting started</a>. Problems? See <a href="TROUBLESHOOTING.html">Troubleshooting</a>.</p></div><section class="backlinks"><h2>What links here</h2><ul><li><a href="README.html">Getting started</a></li><li><a href="TROUBLESHOOTING.html">Troubleshooting</a></li></ul></section></article>
+<footer class="foot">OmniTool getting-started guide. Edit docs/guide/*.md, then rebuild.</footer>
+</main></div>
+<script>window.WIKI_ROOT="../../";</script>
+<script src="../../wiki.js"></script>
+</body></html>

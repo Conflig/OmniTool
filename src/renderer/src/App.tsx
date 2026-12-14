@@ -11,8 +11,11 @@ import type {
   ThemeId,
   VendorId
 } from '@shared/types';
+import type { AgentStartReport, GuideWikiInfo } from '@shared/types';
 import { renderMarkdownToHtml } from './utils/markdown';
 import ProjectMindView from './components/ProjectMindView';
+import { wikiThemeVars } from './utils/wikiTheme';
+import SetupCheck from './components/SetupCheck';
 
 type ActiveTab = 'wiki' | 'board' | 'thinking' | 'quotas' | 'agents';
 
@@ -198,6 +201,13 @@ document.addEventListener('click', function(ev) {
 export default function App() {
   const [config, setConfig] = useState<HubConfig | null>(null);
   const [env, setEnv] = useState<DiscoveredEnvironment | null>(null);
+  // Setup check (first start and the "Setup check" button) and the packed Getting started guide.
+  const [showSetupCheck, setShowSetupCheck] = useState(false);
+  const [guide, setGuide] = useState<GuideWikiInfo | null>(null);
+  // A guide page asked for from the Setup check shows in the Wiki tab even when the project has its own wiki.
+  const [guideForced, setGuideForced] = useState(false);
+  // What happened to the agent desktop apps when OmniTool started (main/agentAutostart.ts).
+  const [agentStart, setAgentStart] = useState<AgentStartReport | null>(null);
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot | null>(null);
   const [docs, setDocs] = useState<ProjectDocsPayload | null>(null);
 
@@ -253,14 +263,17 @@ export default function App() {
   const [handoffNote, setHandoffNote] = useState('');
   const [skillsFeedback, setSkillsFeedback] = useState<string>('');
 
-  const anyModalOpen = showSetupModal || showNewProjectModal || Boolean(handoffSource) || Boolean(projSettingsDraft);
+  const anyModalOpen = showSetupCheck || showSetupModal || showNewProjectModal || Boolean(handoffSource) || Boolean(projSettingsDraft);
 
   useEffect(() => {
+    window.omniTool.guideInfo().then(setGuide, () => setGuide(null));
     window.omniTool.init().then((res) => {
       setConfig(res.config);
       setEnv(res.environment);
       setTelemetry(res.telemetry);
-      if (res.isFirstRun || res.config.projects.length === 0) {
+      if (res.isFirstRun) {
+        setShowSetupCheck(true);
+      } else if (res.config.projects.length === 0) {
         setShowSetupModal(true);
       }
       const activeId = res.config.activeProjectId || res.config.projects[0]?.id;
@@ -333,20 +346,58 @@ export default function App() {
     const next = { ...config, ...patch };
     setConfig(next);
     const saved = await window.omniTool.saveConfig(next);
+    // Main may keep projects that were added to the config file from outside while OmniTool ran.
+    if (saved?.config) setConfig(saved.config);
     setTelemetry(saved.telemetry);
   };
 
   // Wiki: (re)mount the frame on the wiki index whenever the project or its wiki changes
-  const wikiIndexUrl = docs?.wikiIndexUrl || null;
-  const wikiConfigPath = docs?.wikiConfigPath || null;
+  // The Getting started guide takes the Wiki tab when demo data is on, no project is selected or
+  // no agent was found on this computer (or when a Setup check link asked for a guide page).
+  const noAgentFound = Boolean(env) && !(['claude', 'codex', 'antigravity'] as VendorId[]).some((v) => env![v].protocolRegistered || env![v].binary);
+  const showingGuide = Boolean(guide?.indexUrl) && (guideForced || Boolean(config?.demoTelemetry) || !activeProject || noAgentFound);
+  const wikiIndexUrl = showingGuide ? guide!.indexUrl : docs?.wikiIndexUrl || null;
+  const wikiConfigPath = showingGuide ? null : docs?.wikiConfigPath || null;
   const hasWikiTab = Boolean(wikiIndexUrl || wikiConfigPath);
   const docsProjectId = docs?.projectId || null;
+  const guidePageRef = useRef<string | null>(null);
   useEffect(() => {
     wikiExpectedRef.current = null;
-    setWikiMountSrc(wikiIndexUrl);
-    setWikiStack(wikiIndexUrl ? { list: [wikiIndexUrl], idx: 0 } : { list: [], idx: -1 });
+    const start = showingGuide && guidePageRef.current ? guidePageRef.current : wikiIndexUrl;
+    guidePageRef.current = null;
+    setWikiMountSrc(start);
+    setWikiStack(start ? { list: [start], idx: 0 } : { list: [], idx: -1 });
     setWikiTitle('');
   }, [docsProjectId, wikiIndexUrl]);
+
+  /** Opens a page of the Getting started guide in the Wiki tab. */
+  const openGuidePage = (url: string) => {
+    setShowSetupCheck(false);
+    setActiveTab('wiki');
+    if (layoutMode === 'chat') setLayoutMode('split');
+    if (showingGuide && wikiFrameRef.current) {
+      setWikiStack((prev) => ({ list: [...prev.list.slice(0, prev.idx + 1), url], idx: prev.idx + 1 }));
+      navigateWiki(url);
+    } else {
+      guidePageRef.current = url;
+      setGuideForced(true);
+    }
+  };
+
+  // What each helper can do: a desktop app (URL protocol) or a CLI. Neither = greyed out.
+  const launchInfo = (v: VendorId) => {
+    const name = v === 'claude' ? 'Claude' : v === 'codex' ? 'Codex' : 'Antigravity';
+    const desktop = Boolean(env?.[v].protocolRegistered), cli = Boolean(env?.[v].binary);
+    const where = activeProject ? ` in ${projectWorkDir(activeProject)}` : '';
+    if (!env || desktop) return { ok: true, className: '', title: `New ${name} chat${where}`, onClick: () => handleLaunch(v) };
+    if (cli) return { ok: true, className: '', title: `New ${name} chat${where}. Only the ${name} CLI was found, so it opens in a separate terminal window.`, onClick: () => handleLaunch(v) };
+    return {
+      ok: false,
+      className: ' launch-unavailable',
+      title: `${name} was not found on this computer (no desktop app and no CLI). See Getting started.`,
+      onClick: () => setShowSetupCheck(true)
+    };
+  };
 
   useEffect(() => {
     setWikiBuild(null);
@@ -372,6 +423,11 @@ export default function App() {
     if (!hasWikiTab && activeTab === 'wiki') setActiveTab('board');
   }, [docsProjectId, wikiIndexUrl, hasWikiTab, activeTab]);
 
+  // The guide opens in front when it takes over the Wiki tab.
+  useEffect(() => {
+    if (showingGuide) setActiveTab('wiki');
+  }, [showingGuide]);
+
   const navigateWiki = (url: string) => {
     const frame = wikiFrameRef.current;
     if (!frame) return;
@@ -386,12 +442,26 @@ export default function App() {
     navigateWiki(wikiStack.list[nextIdx]);
   };
 
+  // The wiki page follows OmniTool's theme: it posts {type:"omnitool-wiki-ready"} when it loads
+  // and gets the theme's colours back; they are sent again whenever the theme changes.
+  const wikiThemeName = config ? ((config.theme as string) === 'steam' ? 'antigravity' : config.theme) : 'antigravity';
+  const wikiThemeRef = useRef(wikiThemeName);
+  wikiThemeRef.current = wikiThemeName;
+  const sendWikiTheme = () => {
+    const win = wikiFrameRef.current?.contentWindow;
+    if (!win) return;
+    const theme = wikiThemeRef.current;
+    win.postMessage({ type: 'omnitool-theme', theme, vars: wikiThemeVars(theme) }, '*');
+  };
+  useEffect(() => { sendWikiTheme(); }, [wikiThemeName]);
+
   // Messages from the wiki frame's injected bridge (location reports + links to open natively)
   useEffect(() => {
     const onWikiMessage = async (ev: MessageEvent) => {
       const data = ev.data;
-      if (!data || data.__omnitoolWiki !== true) return;
-      if (!wikiFrameRef.current || ev.source !== wikiFrameRef.current.contentWindow) return;
+      if (!data || !wikiFrameRef.current || ev.source !== wikiFrameRef.current.contentWindow) return;
+      if (data.type === 'omnitool-wiki-ready') { sendWikiTheme(); return; }
+      if (data.__omnitoolWiki !== true) return;
       if (data.type === 'location' && typeof data.href === 'string') {
         setWikiTitle(typeof data.title === 'string' ? data.title : '');
         const expected = wikiExpectedRef.current;
@@ -470,6 +540,22 @@ export default function App() {
   useEffect(() => {
     return window.omniTool.onAlertOpen((ev) => {
       void launchRef.current(ev.vendor, ev.sessionId, false, ev.title);
+    });
+  }, []);
+
+  // After the agent apps were started (all parked behind OmniTool), dock only the agent of the
+  // selected chat, and only when a dock slot is showing.
+  const dockAfterStartRef = useRef<() => void>(() => {});
+  dockAfterStartRef.current = () => {
+    if (!selectedSessionKey || layoutMode === 'workspace') return;
+    const vendor = selectedSessionKey.split(':')[0] as VendorId;
+    void window.omniTool.dockDesktopApp(vendor).then(setDockStatus);
+  };
+  useEffect(() => {
+    window.omniTool.agentStartReport().then((r) => r.at && setAgentStart(r), () => {});
+    return window.omniTool.onAgentsStarted((r) => {
+      setAgentStart(r);
+      if (r.entries.some((e) => e.state === 'started')) dockAfterStartRef.current();
     });
   }, []);
 
@@ -743,6 +829,10 @@ export default function App() {
             title="Toggle simulated workers when local agents are idle"
           >
             {config.demoTelemetry ? 'Demo: ON' : 'Demo: OFF'}
+            {config.demoTelemetry && telemetry?.isDemoData && <span className="demo-badge" style={{ marginLeft: 6 }}>DEMO DATA</span>}
+          </button>
+          <button className="skin-pill" onClick={() => setShowSetupCheck(true)} title="What OmniTool found on this computer, with install guides for what is missing">
+            Setup check
           </button>
           <button className="skin-pill" onClick={() => setShowSetupModal(true)}>
             Setup &amp; Paths
@@ -806,21 +896,21 @@ export default function App() {
             </button>
           </div>
 
-          <button className="gel-btn gel-claude" onClick={() => handleLaunch('claude')}>
+          <button className={`gel-btn gel-claude${launchInfo('claude').className}`} onClick={launchInfo('claude').onClick} title={launchInfo('claude').title} aria-disabled={!launchInfo('claude').ok}>
             <span>+ Claude ◫</span>
             <span className="gel-quota-pill">
               {q?.claude.fiveHour.available ? `${q.claude.fiveHour.usedPercent}%` : 'Desktop'}
             </span>
           </button>
 
-          <button className="gel-btn gel-codex" onClick={() => handleLaunch('codex')}>
+          <button className={`gel-btn gel-codex${launchInfo('codex').className}`} onClick={launchInfo('codex').onClick} title={launchInfo('codex').title} aria-disabled={!launchInfo('codex').ok}>
             <span>+ Codex ◫</span>
             <span className="gel-quota-pill">
               {q?.codex.fiveHour.available ? `${q.codex.fiveHour.usedPercent}%` : 'Desktop'}
             </span>
           </button>
 
-          <button className="gel-btn gel-agy" onClick={() => handleLaunch('antigravity')}>
+          <button className={`gel-btn gel-agy${launchInfo('antigravity').className}`} onClick={launchInfo('antigravity').onClick} title={launchInfo('antigravity').title} aria-disabled={!launchInfo('antigravity').ok}>
             <span>+ Antigravity ◫</span>
             <span className="gel-quota-pill">
               {q?.antigravity.geminiFiveHour.available ? `${q.antigravity.geminiFiveHour.usedPercent}%` : 'Desktop'}
@@ -885,23 +975,26 @@ export default function App() {
             {activeProject && (
               <div className="sidebar-new-chat-row">
                 <button
-                  className="sidebar-new-btn claude"
-                  onClick={() => handleLaunch('claude')}
-                  title={`New Claude chat in ${projectWorkDir(activeProject)}`}
+                  className={`sidebar-new-btn claude${launchInfo('claude').className}`}
+                  onClick={launchInfo('claude').onClick}
+                  title={launchInfo('claude').title}
+                  aria-disabled={!launchInfo('claude').ok}
                 >
                   <span className="mind-vendor-dot claude" /> + Claude
                 </button>
                 <button
-                  className="sidebar-new-btn codex"
-                  onClick={() => handleLaunch('codex')}
-                  title={`New Codex chat in ${projectWorkDir(activeProject)}`}
+                  className={`sidebar-new-btn codex${launchInfo('codex').className}`}
+                  onClick={launchInfo('codex').onClick}
+                  title={launchInfo('codex').title}
+                  aria-disabled={!launchInfo('codex').ok}
                 >
                   <span className="mind-vendor-dot codex" /> + Codex
                 </button>
                 <button
-                  className="sidebar-new-btn antigravity"
-                  onClick={() => handleLaunch('antigravity')}
-                  title={`New Antigravity chat in ${projectWorkDir(activeProject)}`}
+                  className={`sidebar-new-btn antigravity${launchInfo('antigravity').className}`}
+                  onClick={launchInfo('antigravity').onClick}
+                  title={launchInfo('antigravity').title}
+                  aria-disabled={!launchInfo('antigravity').ok}
                 >
                   <span className="mind-vendor-dot antigravity" /> + Agy
                 </button>
@@ -909,6 +1002,11 @@ export default function App() {
             )}
           </div>
 
+          {config.demoTelemetry && telemetry?.isDemoData && (
+            <div className="demo-banner" title="Demo: ON shows made-up agents. Turn it off with the Demo button at the top.">
+              <span className="demo-badge">DEMO DATA</span> These chats and agents are made up.
+            </div>
+          )}
           <div className="session-list">
             {filteredSessions.length === 0 && (
               <div className="empty-chats-box">
@@ -923,22 +1021,28 @@ export default function App() {
                 {activeProject && (
                   <div className="empty-chats-actions">
                     <button
-                      className="empty-chat-launch-btn"
-                      onClick={() => handleLaunch('claude')}
+                      className={`empty-chat-launch-btn${launchInfo('claude').className}`}
+                      onClick={launchInfo('claude').onClick}
+                      title={launchInfo('claude').title}
+                      aria-disabled={!launchInfo('claude').ok}
                     >
                       <span className="mind-vendor-dot claude" />
                       <span>New Claude Chat</span>
                     </button>
                     <button
-                      className="empty-chat-launch-btn"
-                      onClick={() => handleLaunch('codex')}
+                      className={`empty-chat-launch-btn${launchInfo('codex').className}`}
+                      onClick={launchInfo('codex').onClick}
+                      title={launchInfo('codex').title}
+                      aria-disabled={!launchInfo('codex').ok}
                     >
                       <span className="mind-vendor-dot codex" />
                       <span>New Codex Chat</span>
                     </button>
                     <button
-                      className="empty-chat-launch-btn"
-                      onClick={() => handleLaunch('antigravity')}
+                      className={`empty-chat-launch-btn${launchInfo('antigravity').className}`}
+                      onClick={launchInfo('antigravity').onClick}
+                      title={launchInfo('antigravity').title}
+                      aria-disabled={!launchInfo('antigravity').ok}
                     >
                       <span className="mind-vendor-dot antigravity" />
                       <span>New Antigravity Chat</span>
@@ -1111,7 +1215,7 @@ export default function App() {
               <nav className="tab-bar">
                 {hasWikiTab && (
                   <button className={`tab-btn ${activeTab === 'wiki' ? 'active' : ''}`} onClick={() => setActiveTab('wiki')}>
-                    📖 Wiki
+                    📖 {showingGuide ? 'Getting started' : 'Wiki'}
                   </button>
                 )}
                 <button className={`tab-btn ${activeTab === 'board' ? 'active' : ''}`} onClick={() => setActiveTab('board')}>
@@ -1208,7 +1312,7 @@ export default function App() {
 
               <div className="tab-content">
                 {/* TAB 0: PROJECT WIKI (<rootPath>/wiki/index.html via omnitool-file:). Kept mounted so the page survives tab switches. */}
-                {docs?.wikiIndexUrl && wikiMountSrc && (
+                {wikiIndexUrl && wikiMountSrc && (
                   <div
                     className="y2k-card"
                     style={{
@@ -1234,8 +1338,8 @@ export default function App() {
                         className="mini-btn"
                         title="Wiki home (wiki/index.html)"
                         onClick={() => {
-                          if (!docs?.wikiIndexUrl) return;
-                          const home = docs.wikiIndexUrl;
+                          if (!wikiIndexUrl) return;
+                          const home = wikiIndexUrl;
                           setWikiStack((prev) => {
                             if (prev.list[prev.idx] === home) return prev;
                             const list = [...prev.list.slice(0, prev.idx + 1), home];
@@ -1257,13 +1361,19 @@ export default function App() {
                         {wikiTitle ? `${wikiTitle} — ` : ''}
                         {(() => {
                           try {
-                            return decodeURIComponent(new URL(wikiStack.list[wikiStack.idx] || docs.wikiIndexUrl).pathname).replace(/^\/(?=[A-Za-z]:)/, '');
+                            if (showingGuide) return 'Getting started';
+                            return decodeURIComponent(new URL(wikiStack.list[wikiStack.idx] || wikiIndexUrl).pathname).replace(/^\/(?=[A-Za-z]:)/, '');
                           } catch {
                             return '';
                           }
                         })()}
                       </span>
-                      {docs.wikiConfigPath && (
+                      {guideForced && docs?.wikiIndexUrl && (
+                        <button className="mini-btn" title="Back to this project's own wiki" onClick={() => setGuideForced(false)}>
+                          Project wiki
+                        </button>
+                      )}
+                      {!showingGuide && docs?.wikiConfigPath && (
                         <button
                           className="mini-btn"
                           disabled={Boolean(wikiBuild?.running) || !docs.wikiBuildAvailable}
@@ -1281,7 +1391,7 @@ export default function App() {
                         className="mini-btn"
                         title="Open this page in the default web browser"
                         onClick={async () => {
-                          const res = await window.omniTool.openWikiInBrowser(wikiStack.list[wikiStack.idx] || docs.wikiIndexUrl!);
+                          const res = await window.omniTool.openWikiInBrowser(wikiStack.list[wikiStack.idx] || wikiIndexUrl!);
                           setStatusBanner(res.message);
                         }}
                       >
@@ -1292,7 +1402,7 @@ export default function App() {
                       <WikiBuildOutput build={wikiBuild} onClose={() => setWikiBuild(null)} />
                     )}
                     <iframe
-                      key={docs.projectId}
+                      key={showingGuide ? 'guide' : docs?.projectId || 'none'}
                       ref={wikiFrameRef}
                       title="Project Wiki"
                       // Own origin (omnitool-file://local), so allow-same-origin only lets the wiki's JS use
@@ -1310,7 +1420,7 @@ export default function App() {
                   </div>
                 )}
 
-                {activeTab === 'wiki' && docs && !docs.wikiIndexUrl && docs.wikiConfigPath && (
+                {activeTab === 'wiki' && !showingGuide && docs && !docs.wikiIndexUrl && docs.wikiConfigPath && (
                   <div className="y2k-card">
                     <div className="y2k-card-header">
                       <h3>No wiki built yet</h3>
@@ -1372,11 +1482,10 @@ export default function App() {
                 {activeTab === 'thinking' && thinkingViewMode === 'mind' && (
                   <ProjectMindView
                     projectName={activeProject?.name || 'OmniTool Project'}
+                    projectRoot={activeProject?.workDir || activeProject?.rootPath || ''}
                     theme={(config.theme as string) === 'steam' ? 'antigravity' : config.theme}
-                    workers={telemetry?.workers || []}
-                    sessions={telemetry?.sessions || []}
-                    totalTokPerSec={telemetry?.totalTokPerSec ?? 0}
-                    totalTpm={telemetry?.totalTpm ?? 0}
+                    settings={config.mind}
+                    onSettings={(mind) => void updateConfig({ mind })}
                     onOpenChat={(vendor, sessionId, title) => handleLaunch(vendor, sessionId, false, title)}
                     onSwitchToCards={() => setThinkingViewMode('cards')}
                   />
@@ -1661,13 +1770,13 @@ export default function App() {
                     {dockStatus.message}
                   </div>
                   <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
-                    <button className="gel-btn gel-claude" onClick={() => handleLaunch('claude')}>
+                    <button className={`gel-btn gel-claude${launchInfo('claude').className}`} onClick={launchInfo('claude').onClick} title={launchInfo('claude').title}>
                       Launch &amp; Dock Claude
                     </button>
-                    <button className="gel-btn gel-codex" onClick={() => handleLaunch('codex')}>
+                    <button className={`gel-btn gel-codex${launchInfo('codex').className}`} onClick={launchInfo('codex').onClick} title={launchInfo('codex').title}>
                       Launch &amp; Dock Codex
                     </button>
-                    <button className="gel-btn gel-agy" onClick={() => handleLaunch('antigravity')}>
+                    <button className={`gel-btn gel-agy${launchInfo('antigravity').className}`} onClick={launchInfo('antigravity').onClick} title={launchInfo('antigravity').title}>
                       Launch &amp; Dock Antigravity
                     </button>
                   </div>
@@ -2008,6 +2117,21 @@ export default function App() {
       )}
 
       {/* First-Run / SETUP.md & Dynamic Paths Modal */}
+      {showSetupCheck && (
+        <SetupCheck
+          env={env}
+          guide={guide}
+          agentStart={agentStart}
+          projectsRoot={config.projectsRoot || ''}
+          projectCount={config.projects.length}
+          demo={Boolean(config.demoTelemetry)}
+          onOpenGuide={openGuidePage}
+          onRefresh={() => { setEnv(null); window.omniTool.discoverEnvironment().then(setEnv); }}
+          onSetupPaths={() => { setShowSetupCheck(false); setShowSetupModal(true); }}
+          onClose={() => { setShowSetupCheck(false); if (!config.projects.length) setShowSetupModal(true); }}
+        />
+      )}
+
       {showSetupModal && (
         <div className="modal-backdrop" onClick={() => setShowSetupModal(false)}>
           <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
@@ -2045,6 +2169,17 @@ export default function App() {
                   • CLI: {env?.antigravity.binary || 'not found'}
                 </div>
               </div>
+              <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, fontSize: 12.5, color: 'var(--text-primary)' }}>
+                <input
+                  type="checkbox"
+                  checked={config.launchAgentsOnStart !== false}
+                  onChange={(e) => setConfig({ ...config, launchAgentsOnStart: e.target.checked })}
+                />
+                Start agent apps with OmniTool
+                <span style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>
+                  (desktop apps only; one already running is left alone; parked behind OmniTool)
+                </span>
+              </label>
             </div>
 
             <div className="y2k-card">

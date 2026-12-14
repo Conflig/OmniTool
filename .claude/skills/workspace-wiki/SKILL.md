@@ -102,3 +102,19 @@ The first `# H1` becomes the page title.
 - New source folder: add a `sources` entry (with the `mount` the docs link to).
 - New asset list: drop a `*.resources.json` in `resources.dir`. New task page: add its file to `resources.tasks`.
 - Changing look or behaviour for all projects: edit `assets/wiki.css`, `assets/wiki.js` or `scripts/build_wiki.py`, then rebuild every project's wiki and `--check` it.
+
+## Theme from OmniTool
+
+The wiki's colours are CSS variables on `:root` (`--bg --paper --fg --muted --link --visited
+--border --border-soft --head --code --accent --box --th --broken --side --mark --task`, see
+`assets/wiki.css`). Inside OmniTool's Wiki tab the page posts `{type:"omnitool-wiki-ready"}` to its
+parent, and OmniTool answers (and sends again on every theme change) with
+`{type:"omnitool-theme", theme:"<name>", vars:{"--bg":"#…", …}}`. `wiki.js` sets those variables
+and keeps the last theme in localStorage so the next page opens in it. In a plain browser nothing
+arrives and the built-in light/dark colours apply. Keep new colours as variables so themes reach them.
+
+## Wikis that ship to other people
+
+Set `"showSource": false` in the config of a wiki that leaves this PC (for example OmniTool's packed
+Getting started guide): it drops the "Source:" line, which shows the local path of each Markdown file.
+Check the built HTML for local paths (`grep -r "file:///"`) before shipping it.

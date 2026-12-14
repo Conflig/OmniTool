@@ -263,7 +263,8 @@ export function pollClaudeTelemetry(claudeDataDir: string | null, projectRoots: 
         tokPerSec: status === 'working' ? tokPerSec : 0,
         speedKind: tokPerSec > 0 ? 'exact' : 'idle',
         lastActivity: displayActivity,
-        workerRole: 'foreground'
+        workerRole: 'foreground',
+        transcriptPath: fullPath
       });
 
       if (liveInfo || Date.now() - stat.mtimeMs < 15 * 60 * 1000) {

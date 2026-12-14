@@ -19,11 +19,13 @@ import {
   scaffoldProjectDocsIfMissing,
   syncProjectSkills
 } from './configStore';
+import { getAgentStartReport, startAgentAppsOnLaunch } from './agentAutostart';
 import { discoverEnvironment, findPython, resolveWorkspaceWikiSkillDir, suggestProjectsRoot } from './resolveEnvironment';
 import {
   getProjectAllowedRoots,
   getProjectWorkDir,
   normalizeFsPath,
+  pathToOmniFileUrl,
   resolveInsideRoots,
   sanitizeProjectFolderName,
   urlToLocalPath
@@ -32,6 +34,8 @@ import { installOmniFileProtocol, isWikiHtmlUrl, registerOmniFileSchemePrivilege
 import { DesktopDockManager } from './desktopDockManager';
 import { AgentLauncher, isProjectRegisteredInAntigravity, registerProjectInAntigravityCli } from './agentLauncher';
 import { TelemetryEngine } from './telemetry/telemetryEngine';
+import { buildDemoMindSnapshot, buildMindSnapshot } from './telemetry/mindFeed';
+import { MindVitals } from './telemetry/mindVitals';
 import { NotificationManager, resolveMainIconPath } from './notificationManager';
 
 let mainWindow: BrowserWindow | null = null;
@@ -42,6 +46,7 @@ let dockManager: DesktopDockManager | null = null;
 let agentLauncher: AgentLauncher | null = null;
 let notificationManager: NotificationManager | null = null;
 const telemetryEngine = new TelemetryEngine();
+const mindVitals = new MindVitals();
 let pollTimer: NodeJS.Timeout | null = null;
 let lastBoardMtimeKey = '';
 
@@ -63,11 +68,44 @@ const wikiWatcher = new WikiWatcher(() => {
   }
 });
 
+/**
+ * The Getting started guide wiki packed with OmniTool: <resources>/guide-wiki when packaged
+ * (electron-builder extraResources), <repo>/resources/guide-wiki when run from the repo.
+ */
+function resolveGuideWikiDir(): string | null {
+  const candidates = [path.join(process.resourcesPath || '', 'guide-wiki'), path.join(app.getAppPath(), 'resources', 'guide-wiki')];
+  return candidates.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) || null;
+}
+const guideWikiDir = resolveGuideWikiDir();
+/** What wiki pages and "open" links may reach: the active project's folders plus the packed guide. */
+function wikiAllowedRoots(): string[] {
+  const roots = getProjectAllowedRoots(getActiveProject());
+  return guideWikiDir ? [...roots, guideWikiDir] : roots;
+}
+function guideWikiInfo() {
+  const page = (rel: string) => {
+    if (!guideWikiDir) return null;
+    const file = path.join(guideWikiDir, rel);
+    return fs.existsSync(file) ? pathToOmniFileUrl(file) : null;
+  };
+  return {
+    indexUrl: page('index.html'),
+    pages: {
+      readme: page('docs/guide/README.html'),
+      claude: page('docs/guide/CLAUDE.html'),
+      codex: page('docs/guide/CODEX.html'),
+      antigravity: page('docs/guide/ANTIGRAVITY.html'),
+      python: page('docs/guide/PYTHON.html'),
+      troubleshooting: page('docs/guide/TROUBLESHOOTING.html')
+    }
+  };
+}
+
 /** Opens a file/folder from a wiki or file: URL, but only inside the active project's allowed roots. */
 async function openLocalUrlNatively(href: string): Promise<{ ok: boolean; message: string }> {
   const local = urlToLocalPath(href);
   if (!local) return { ok: false, message: `Unsupported link: ${href}` };
-  const real = resolveInsideRoots(local, getProjectAllowedRoots(getActiveProject()));
+  const real = resolveInsideRoots(local, wikiAllowedRoots());
   if (!real) return { ok: false, message: `Blocked or missing (outside this project's folders): ${local}` };
   const err = await shell.openPath(real);
   return err ? { ok: false, message: `Could not open ${real}: ${err}` } : { ok: true, message: `Opened ${real}` };
@@ -219,6 +257,17 @@ function registerIpcHandlers(): void {
     };
   });
 
+  // Mind view: read only while the view asks (about every 2 s while it is visible).
+  ipcMain.handle('hub:mind:snapshot', async (_e, fullMind: boolean) => {
+    const telemetry = telemetryEngine.lastSnapshot || telemetryEngine.collectSnapshot(currentConfig);
+    const projectId = getActiveProject()?.id || null;
+    if (telemetry.isDemoData) return buildDemoMindSnapshot(projectId, telemetry, Boolean(fullMind));
+    return buildMindSnapshot(projectId, telemetry, Boolean(fullMind));
+  });
+  ipcMain.handle('hub:mind:vitals', async () => mindVitals.read());
+  ipcMain.handle('hub:guide:info', async () => guideWikiInfo());
+  ipcMain.handle('hub:agents:startReport', async () => getAgentStartReport());
+
   ipcMain.handle('hub:env:discover', async () => {
     return discoverEnvironment(currentConfigPath, {
       claudeBin: currentConfig.agents.claude.binaryPath,
@@ -236,6 +285,8 @@ function registerIpcHandlers(): void {
     currentConfig = normalizeHubConfig(nextConfig);
     isFirstRunFlag = false;
     currentConfigPath = saveHubConfig(currentConfig);
+    // The save may have kept projects added to the file from outside (configMerge.ts).
+    currentConfig = normalizeHubConfig(currentConfig);
     const snap = telemetryEngine.collectSnapshot(currentConfig);
     return { config: currentConfig, configPath: currentConfigPath, telemetry: snap };
   });
@@ -493,7 +544,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle('hub:wiki:openInBrowser', async (_e, href: string) => {
     const local = urlToLocalPath(href || '');
     if (!local) return { ok: false, message: 'Nothing to open' };
-    const real = resolveInsideRoots(local, getProjectAllowedRoots(getActiveProject()));
+    const real = resolveInsideRoots(local, wikiAllowedRoots());
     if (!real) return { ok: false, message: `Blocked or missing: ${local}` };
     let hash = '';
     try {
@@ -587,10 +638,52 @@ function registerIpcHandlers(): void {
   );
 }
 
+/**
+ * Starts the agent desktop apps once OmniTool's own page has loaded, so its window always shows
+ * first (main/agentAutostart.ts). The renderer gets the report and docks the agent of the
+ * selected chat, if one is selected.
+ */
+function scheduleAgentAutostart(): void {
+  const win = mainWindow;
+  if (!win) return;
+  const run = () =>
+    setTimeout(async () => {
+      try {
+        if (win.isDestroyed() || !dockManager) return;
+        const dock = dockManager;
+        const env = await discoverEnvironment(currentConfigPath, {
+          claudeBin: currentConfig.agents.claude.binaryPath,
+          codexBin: currentConfig.agents.codex.binaryPath,
+          agyBin: currentConfig.agents.antigravity.binaryPath,
+          claudeDir: currentConfig.agents.claude.dataDir,
+          codexDir: currentConfig.agents.codex.dataDir,
+          agyDir: currentConfig.agents.antigravity.dataDir,
+          projectsRoot: currentConfig.projectsRoot,
+          globalSkillsDir: currentConfig.globalSkillsDir
+        });
+        await startAgentAppsOnLaunch({
+          config: currentConfig,
+          env,
+          dock,
+          mainWindow: win,
+          onDone: (r) => {
+            if (!win.isDestroyed()) win.webContents.send('hub:agents:started', r);
+          }
+        });
+      } catch (err) {
+        console.warn('[agent-autostart] failed:', err);
+      }
+    }, 1500);
+  // createWindow already awaited the page load (isLoading() can stay true while the wiki
+  // iframe loads, and did-finish-load has fired by then, so don't wait for it again).
+  run();
+}
+
 app.whenReady().then(async () => {
-  installOmniFileProtocol(() => getProjectAllowedRoots(getActiveProject()));
+  installOmniFileProtocol(wikiAllowedRoots);
   registerIpcHandlers();
   await createWindow();
+  scheduleAgentAutostart();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

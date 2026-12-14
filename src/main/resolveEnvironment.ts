@@ -45,8 +45,23 @@ export function resolveWorkspaceWikiSkillDir(): string | null {
 }
 
 /** First usable python on PATH (where.exe / which). Skips the Microsoft Store stub. */
+// A Python that really runs: `--version` must answer "Python 3.x". This tells the Microsoft Store
+// "App execution alias" stub (WindowsApps\python.exe, which only opens the Store) from a working
+// Python, including one installed by the Store's Python install manager, whose alias does run.
+function pythonRuns(exe: string): boolean {
+  try {
+    const out = execFileSync(exe, ['--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000, windowsHide: true });
+    return /Python 3\./.test(out);
+  } catch (error) {
+    // Some Pythons print the version on stderr.
+    const err = error as { stderr?: string; stdout?: string };
+    return /Python 3\./.test(`${err.stdout || ''}${err.stderr || ''}`) && !/Microsoft Store/i.test(`${err.stderr || ''}`);
+  }
+}
+
 export function findPython(): string | null {
   const isWin = process.platform === 'win32';
+  // `py` (the Python launcher / Store install manager) comes after python and python3.
   for (const name of isWin ? ['python', 'python3', 'py'] : ['python3', 'python']) {
     try {
       const out = execFileSync(isWin ? 'where.exe' : 'which', [name], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
@@ -54,7 +69,7 @@ export function findPython(): string | null {
         .split(/\r?\n/)
         .map((x) => x.trim())
         .filter(Boolean)
-        .find((x) => fs.existsSync(x) && !/\\WindowsApps\\python3?\.exe$/i.test(x));
+        .find((x) => fs.existsSync(x) && pythonRuns(x));
       if (hit) return hit;
     } catch {}
   }
@@ -299,6 +314,24 @@ export async function discoverEnvironment(
       dataDir: agyDataDir,
       summariesDbExists: fs.existsSync(path.join(agyDataDir, 'conversation_summaries.db'))
     },
-    candidateProjectPaths: collectCandidateProjects(claudeHome, stateDb, agyDataDir)
+    candidateProjectPaths: collectCandidateProjects(claudeHome, stateDb, agyDataDir),
+    python: findPython(),
+    dataDirsFound: { claude: fs.existsSync(claudeHome), codex: fs.existsSync(codexHome), antigravity: fs.existsSync(agyDataDir) },
+    claudeRemoteControl: readClaudeRemoteControl(claudeHome)
   };
+}
+
+/**
+ * Claude's "remoteControlAtStartup" from <claude home>/settings.json, read only (shown in Setup
+ * check). null = no settings file or no such key.
+ */
+function readClaudeRemoteControl(claudeHome: string): boolean | null {
+  try {
+    const file = path.join(claudeHome, 'settings.json');
+    if (!fs.existsSync(file)) return null;
+    const value = (JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>).remoteControlAtStartup;
+    return typeof value === 'boolean' ? value : null;
+  } catch {
+    return null;
+  }
 }

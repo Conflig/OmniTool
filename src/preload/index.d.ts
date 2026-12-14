@@ -5,9 +5,13 @@ import type {
   GlobalSkillsReport,
   HandoffRequest,
   HandoffResult,
+  GuideWikiInfo,
+  AgentStartReport,
   HubConfig,
   LaunchRequest,
   LaunchResult,
+  MindSnapshot,
+  MindVitalsReading,
   ProjectDocsPayload,
   TelemetrySnapshot,
   VendorId
@@ -67,6 +71,14 @@ export interface OmniToolBridge {
   getDockStatus: () => Promise<DockStatus>;
   onDockStatus: (cb: (status: DockStatus) => void) => () => void;
   refreshQuotas: () => Promise<TelemetrySnapshot>;
+  /** Mind view data for the active project (read-only; see docs/TELEMETRY_SPEC.md). */
+  mindSnapshot: (fullMind: boolean) => Promise<MindSnapshot>;
+  mindVitals: () => Promise<MindVitalsReading>;
+  /** The packed Getting started guide wiki (omnitool-file: URLs; null when not packed). */
+  guideInfo: () => Promise<GuideWikiInfo>;
+  /** What happened to the agent desktop apps when OmniTool started. */
+  agentStartReport: () => Promise<AgentStartReport>;
+  onAgentsStarted: (cb: (report: AgentStartReport) => void) => () => void;
   openPathInExplorer: (targetPath: string) => Promise<void>;
   openDocLink: (payload: { projectRoot: string; href: string }) => Promise<{ ok: boolean; message: string }>;
   testNotification: () => Promise<{ ok: boolean }>;
