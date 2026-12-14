@@ -8,6 +8,7 @@ import type { HubConfig, LaunchRequest, LaunchResult } from '../shared/types';
 import { DesktopDockManager } from './desktopDockManager';
 import { findAntigravityDesktopExe } from './resolveEnvironment';
 import { getProjectWorkDir, normalizeFsPath, pathsMatchProject } from './projectPaths';
+import { findClaudeDesktopChat } from './claudeDesktopSessions';
 
 export function isProjectRegisteredInAntigravity(projectPath: string, agyDataDir?: string | null): boolean {
   if (!projectPath) return false;
@@ -95,8 +96,15 @@ export class AgentLauncher {
     // Prefer native Claude Desktop deep links (claude://) and dock the desktop window
     if (agentCfg.protocolRegistered || agentCfg.launchMode === 'deeplink') {
       let deepLink: string;
+      // Claude Desktop only switches to a chat it already has when the link carries its own chat id
+      // ("local_..."); with the transcript id it stays on the chat that was open. Look the id up in
+      // Claude Desktop's chat list. Chats it does not have (started in a terminal) keep the transcript id.
+      let desktopChat: ReturnType<typeof findClaudeDesktopChat> = null;
       if (req.sessionId) {
-        const params = new URLSearchParams({ session: req.sessionId });
+        try {
+          desktopChat = findClaudeDesktopChat(req.sessionId);
+        } catch {}
+        const params = new URLSearchParams({ session: desktopChat?.desktopId || req.sessionId });
         deepLink = `claude://code/continue?${params.toString()}`;
       } else {
         const params = new URLSearchParams();
@@ -112,7 +120,14 @@ export class AgentLauncher {
         await shell.openExternal(deepLink);
         const dockStatus = await this.dockManager.dockVendor('claude', 12, 400);
         let selectedViaUi = false;
-        if (dockStatus.attached && req.sessionTitle && !/^Claude\s+[0-9a-f]{6,}/i.test(req.sessionTitle)) {
+        // The link already opened the right chat when its desktop id was found. Clicking by title is
+        // only the fallback: two chats can share a title, and the click could pick the wrong one.
+        if (
+          !desktopChat &&
+          dockStatus.attached &&
+          req.sessionTitle &&
+          !/^Claude\s+[0-9a-f]{6,}/i.test(req.sessionTitle)
+        ) {
           selectedViaUi = await this.dockManager.selectChatByTitle(req.sessionTitle);
         }
         return {
@@ -121,7 +136,9 @@ export class AgentLauncher {
           dockedVendor: 'claude',
           sessionId: req.sessionId,
           message: dockStatus.attached
-            ? selectedViaUi
+            ? desktopChat
+              ? `Opened "${desktopChat.title || req.sessionTitle || 'chat'}" in Claude Desktop`
+              : selectedViaUi
               ? `Opened & selected "${req.sessionTitle}" in Claude Desktop`
               : `Opened Claude Desktop & docked in split view (${deepLink})`
             : `Opened Claude Desktop (${deepLink})`

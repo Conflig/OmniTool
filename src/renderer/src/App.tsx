@@ -1637,7 +1637,7 @@ export default function App() {
                         <QuotaAge
                           at={q.claude.updatedAt}
                           staleAfterMin={15}
-                          staleHint="It may be out of date: this file only changes when a Claude Code chat in a terminal (with the status line) sends a message. Chats in the Claude desktop app do not update it."
+                          staleHint="It may be out of date. OmniTool asks the Claude Code CLI again every 10 minutes while a Claude chat is in use; press Refresh Quotas Now to ask at once."
                         />
                       </div>
 
@@ -1652,7 +1652,7 @@ export default function App() {
                         <QuotaAge
                           at={q.codex.updatedAt}
                           staleAfterMin={15}
-                          staleHint="It may be out of date: Codex writes its usage only when one of its chats finishes a turn."
+                          staleHint="It may be out of date: the Codex CLI has not answered lately; press Refresh Quotas Now."
                         />
                       </div>
 
