@@ -23,7 +23,13 @@ Read this file before modifying **OmniTool**.
    - Chat renames (`sessionTitles`) and removals (`hiddenSessionIds`) are stored strictly in OmniTool's own `config.local.json`, preserving `rawTitle` for desktop UI Automation matching.
    - When tailing `.jsonl` transcripts, always ignore incomplete trailing lines without a terminating `\n` so concurrent agent writes never cause `JSON.parse` failures.
 
-4. **Workspace Board & Live Theme Consistency:**
+4. **Project Model & Wiki Protocol:**
+   - A project has `rootPath` (OmniTool project folder under `projectsRoot`), optional `workDir` (where chats start; may be a separate repo) and `linkedFolders`. Launches, resume deep links and `agy` registration use `workDir`; chat/telemetry/Project Mind filtering matches cwd inside `rootPath` OR `workDir` (`src/main/projectPaths.ts`).
+   - Handoffs (`.hub/handoffs`) and scaffolding write into `rootPath` only, never into `workDir`.
+   - The Wiki tab is served by the privileged `omnitool-file:` protocol (`src/main/wikiProtocol.ts`). Every request and every native link open goes through `resolveInsideRoots` (real paths inside `rootPath`, `workDir`, `linkedFolders`). Keep that guard on any new file-serving or file-opening path.
+   - Skills are linked one junction per skill (`src/main/globalSkills.ts`); never replace, move or back up a whole skills folder. Keep `projectPaths.ts` and `globalSkills.ts` free of `electron` imports so they stay testable with plain Node.
+
+5. **Workspace Board & Live Theme Consistency:**
    - `docs/Workspace Board.html` is the primary user-facing visual project overview tab. Local images are inlined in memory as `data:` URIs (`configStore.ts`), relative `<a href>` links open natively via `hub:shell:openDocLink`, and live theme CSS is injected into the iframe (`App.tsx`) without altering the file on disk.
    - Keep all visual skin styles in `src/renderer/src/styles/themes.css` (`data-theme="antigravity" | "vista" | "y2k-chrome" | "dark-slate" | "y2k-ice"`).
 
@@ -36,7 +42,10 @@ Read this file before modifying **OmniTool**.
 - `scripts/generate-icons.mjs` — Pure-Node multi-resolution Windows `.ico` and overlay badge generator (`build/icon.ico`, `resources/icons/*`).
 - `src/shared/types.ts` — Shared TypeScript contracts across Main, Preload, and Renderer.
 - `src/main/index.ts` — Electron entry point, window lifecycle, live `Workspace Board.html` auto-refresh, and IPC handlers.
-- `src/main/configStore.ts` — Portable-aware config loader/saver (with MSIX protocol auto-healing), project scaffolder, in-memory Board asset inlining, cross-agent handoff writer, and global/per-project skills junction helpers.
+- `src/main/configStore.ts` — Portable-aware config loader/saver (MSIX protocol auto-healing, in-memory migration of new fields), project scaffolder (starter docs + `wiki.config.json`), AGENTS.md/wiki resolution, in-memory Board asset inlining, cross-agent handoff writer, and per-project skills sync.
+- `src/main/projectPaths.ts` — Electron-free path helpers: project roots (rootPath/workDir/linkedFolders), `resolveInsideRoots` guard, `omnitool-file:` URL ↔ path, MIME table, repo-root walk-up, project-name checks.
+- `src/main/globalSkills.ts` — Electron-free per-skill linker for OmniTool skills + global skills (dry-run check, conflicts, repoint, dangling cleanup).
+- `src/main/wikiProtocol.ts` — `omnitool-file:` protocol handler, injected wiki navigation bridge, and debounced `wiki/` watcher.
 - `src/main/resolveEnvironment.ts` — Dynamic binary, MSIX/Win32 protocol, `\\?\`-safe path normalization, SQLite, and workspace discovery.
 - `src/main/desktopDockManager.ts` — Persistent Win32 C# helper for DPI-aware desktop window docking and `UIAutomationClient` chat/project selection.
 - `src/main/agentLauncher.ts` — Deep-link dispatcher, `agy --new-project` CLI registration, and desktop dock coordinator.
@@ -44,7 +53,8 @@ Read this file before modifying **OmniTool**.
 - `src/main/telemetry/` — Real-time read-only watchers (`claudeWatcher.ts`, `codexWatcher.ts`, `antigravityWatcher.ts`, `protobufLite.ts`, `telemetryEngine.ts`).
 - `src/preload/index.ts` & `index.d.ts` — Context-isolated `window.omniTool` bridge.
 - `src/renderer/src/` — React 19 UI (`App.tsx`, `components/ProjectMindView.tsx`, `styles/themes.css`, `utils/markdown.ts`).
-- `templates/` — Starter `Workspace Board.html`, `AGENTS.md`, `CLAUDE.md`, and shared `workspace-board-author` global skill.
+- `templates/` — Starter `Workspace Board.html`, `AGENTS.md`, `CLAUDE.md` for new projects.
+- `.claude/skills/` — OmniTool-owned skills (`workspace-board-author`, `workspace-wiki`, `agent-handoff`), linked per skill into every user's skills folders. `.agents/skills` is a local, git-ignored junction to it.
 - `docs/` — Architecture, verified telemetry schemas, global/project skills guide, and portable build instructions.
 
 ---
@@ -57,3 +67,5 @@ Always run:
 npm run typecheck
 npm run build
 ```
+
+Test the electron-free modules (`projectPaths.ts`, `globalSkills.ts`, `utils/markdown.ts`) with small Node scripts on a temp folder: compile them with `npx tsc <files> --outDir <temp> --module commonjs`. Never run the skills linker against the real home folders in a test.

@@ -16,8 +16,10 @@ const omniToolApi = {
   saveConfig: (cfg: HubConfig) => ipcRenderer.invoke('hub:config:save', cfg),
   pickFolder: (title?: string) => ipcRenderer.invoke('hub:dialog:pickFolder', title),
   pickFile: (title?: string) => ipcRenderer.invoke('hub:dialog:pickFile', title),
-  addProject: (payload: { name: string; rootPath: string; scaffoldDocs: boolean }) =>
+  addProject: (payload: { name: string; rootPath: string; scaffoldDocs: boolean; workDir?: string }) =>
     ipcRenderer.invoke('hub:project:add', payload),
+  createProject: (payload: { name: string; scaffoldDocs: boolean; projectsRoot?: string }) =>
+    ipcRenderer.invoke('hub:project:create', payload),
   removeProject: (projectId: string) => ipcRenderer.invoke('hub:project:remove', projectId),
   scaffoldProjectDocs: (projectId: string) => ipcRenderer.invoke('hub:project:scaffold', projectId),
   syncProjectSkills: (projectId: string) => ipcRenderer.invoke('hub:project:syncSkills', projectId),
@@ -25,7 +27,21 @@ const omniToolApi = {
   readDocs: (projectId: string) => ipcRenderer.invoke('hub:docs:read', projectId),
   saveDocFile: (payload: { projectId: string; target: 'overview' | 'agents' | 'board'; content: string }) =>
     ipcRenderer.invoke('hub:docs:saveFile', payload),
-  linkGlobalSkills: (dir: string) => ipcRenderer.invoke('hub:skills:link', dir),
+  linkGlobalSkills: (payload: { globalSkillsDir?: string; projectsRoot?: string; repoint?: boolean; dryRun?: boolean }) =>
+    ipcRenderer.invoke('hub:skills:link', payload),
+  openWikiLink: (href: string) => ipcRenderer.invoke('hub:wiki:openLink', href),
+  rebuildWiki: (projectId: string) => ipcRenderer.invoke('hub:wiki:rebuild', projectId),
+  openWikiInBrowser: (href: string) => ipcRenderer.invoke('hub:wiki:openInBrowser', href),
+  onWikiChanged: (cb: (ev: { projectId: string | null }) => void) => {
+    const handler = (_e: unknown, ev: { projectId: string | null }) => cb(ev);
+    ipcRenderer.on('hub:wiki:changed', handler);
+    return () => ipcRenderer.removeListener('hub:wiki:changed', handler);
+  },
+  onStatus: (cb: (message: string) => void) => {
+    const handler = (_e: unknown, message: string) => cb(message);
+    ipcRenderer.on('hub:status', handler);
+    return () => ipcRenderer.removeListener('hub:status', handler);
+  },
   launchAgent: (req: LaunchRequest) => ipcRenderer.invoke('hub:agent:launch', req),
   setEmbedBounds: (bounds: EmbedBoundsPayload) => ipcRenderer.invoke('hub:embed:setBounds', bounds),
   dockDesktopApp: (vendor: VendorId) => ipcRenderer.invoke('hub:dock:attach', vendor),

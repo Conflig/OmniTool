@@ -2,6 +2,7 @@ import type {
   DiscoveredEnvironment,
   DockStatus,
   EmbedBoundsPayload,
+  GlobalSkillsReport,
   HandoffRequest,
   HandoffResult,
   HubConfig,
@@ -11,6 +12,14 @@ import type {
   TelemetrySnapshot,
   VendorId
 } from '../shared/types';
+
+export interface ProjectAddResult {
+  ok?: boolean;
+  error?: string;
+  config: HubConfig;
+  docs: ProjectDocsPayload | null;
+  telemetry: TelemetrySnapshot;
+}
 
 export interface OmniToolBridge {
   init: () => Promise<{
@@ -24,13 +33,8 @@ export interface OmniToolBridge {
   saveConfig: (cfg: HubConfig) => Promise<{ config: HubConfig; configPath: string; telemetry: TelemetrySnapshot }>;
   pickFolder: (title?: string) => Promise<string | null>;
   pickFile: (title?: string) => Promise<string | null>;
-  addProject: (payload: { name: string; rootPath: string; scaffoldDocs: boolean }) => Promise<{
-    ok?: boolean;
-    error?: string;
-    config: HubConfig;
-    docs: ProjectDocsPayload | null;
-    telemetry: TelemetrySnapshot;
-  }>;
+  addProject: (payload: { name: string; rootPath: string; scaffoldDocs: boolean; workDir?: string }) => Promise<ProjectAddResult>;
+  createProject: (payload: { name: string; scaffoldDocs: boolean; projectsRoot?: string }) => Promise<ProjectAddResult>;
   removeProject: (projectId: string) => Promise<{
     config: HubConfig;
     docs: ProjectDocsPayload | null;
@@ -45,7 +49,17 @@ export interface OmniToolBridge {
     target: 'overview' | 'agents' | 'board';
     content: string;
   }) => Promise<ProjectDocsPayload>;
-  linkGlobalSkills: (dir: string) => Promise<{ ok: boolean; details: string[] }>;
+  linkGlobalSkills: (payload: {
+    globalSkillsDir?: string;
+    projectsRoot?: string;
+    repoint?: boolean;
+    dryRun?: boolean;
+  }) => Promise<GlobalSkillsReport>;
+  openWikiLink: (href: string) => Promise<{ ok: boolean; message: string }>;
+  rebuildWiki: (projectId: string) => Promise<{ ok: boolean; output: string; docs: ProjectDocsPayload | null }>;
+  openWikiInBrowser: (href: string) => Promise<{ ok: boolean; message: string }>;
+  onWikiChanged: (cb: (ev: { projectId: string | null }) => void) => () => void;
+  onStatus: (cb: (message: string) => void) => () => void;
   launchAgent: (req: LaunchRequest) => Promise<LaunchResult>;
   setEmbedBounds: (bounds: EmbedBoundsPayload) => Promise<void>;
   dockDesktopApp: (vendor: VendorId) => Promise<DockStatus>;

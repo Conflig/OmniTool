@@ -3,8 +3,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { app } from 'electron';
-import type { HubConfig, ProjectDocsPayload, ProjectItem, ProjectSkillsStatus, VendorId } from '../shared/types';
-import { discoverEnvironment } from './resolveEnvironment';
+import type { GlobalSkillsReport, HubConfig, ProjectDocsPayload, ProjectItem, ProjectSkillsStatus, VendorId } from '../shared/types';
+import {
+  discoverEnvironment,
+  resolveClaudeHome,
+  resolveGlobalSkillsDir,
+  resolveOmniToolSkillsDir,
+  resolveWorkspaceWikiSkillDir,
+  suggestProjectsRoot
+} from './resolveEnvironment';
+import { getProjectWorkDir, normalizeFsPath, pathToOmniFileUrl } from './projectPaths';
+import { linkGlobalSkills } from './globalSkills';
 
 function getTemplatesRoot(): string {
   const packaged = path.join(process.resourcesPath || '', 'templates');
@@ -33,6 +42,33 @@ export function resolveConfigFilePath(): { configPath: string; isFirstRun: boole
   return { configPath: userDataCfg, isFirstRun: !fs.existsSync(userDataCfg) };
 }
 
+/**
+ * Fills fields added after a config was written (projectsRoot, workDir, linkedFolders ...).
+ * In memory only: the file is rewritten the next time the user saves something.
+ */
+export function normalizeHubConfig(cfg: HubConfig): HubConfig {
+  const projects = Array.isArray(cfg.projects) ? cfg.projects : [];
+  return {
+    ...cfg,
+    schemaVersion: 1,
+    projectsRoot: typeof cfg.projectsRoot === 'string' ? cfg.projectsRoot : '',
+    globalSkillsDir: typeof cfg.globalSkillsDir === 'string' ? cfg.globalSkillsDir : '',
+    projects: projects
+      .filter((p) => p && typeof p.rootPath === 'string')
+      .map((p) => ({
+        ...p,
+        docsDir: p.docsDir || 'docs',
+        workDir: typeof p.workDir === 'string' && p.workDir.trim() ? p.workDir.trim() : undefined,
+        linkedFolders: Array.isArray(p.linkedFolders)
+          ? p.linkedFolders
+              .filter((lf) => lf && typeof lf.path === 'string' && lf.path.trim())
+              .map((lf) => ({ label: String(lf.label || '').trim() || path.basename(lf.path.trim()), path: lf.path.trim() }))
+          : []
+      })),
+    activeProjectId: cfg.activeProjectId ?? null
+  };
+}
+
 export async function loadOrCreateDefaultConfig(): Promise<{ config: HubConfig; isFirstRun: boolean; configPath: string }> {
   const { configPath, isFirstRun } = resolveConfigFilePath();
 
@@ -46,7 +82,9 @@ export async function loadOrCreateDefaultConfig(): Promise<{ config: HubConfig; 
         agyBin: parsed.agents?.antigravity?.binaryPath,
         claudeDir: parsed.agents?.claude?.dataDir,
         codexDir: parsed.agents?.codex?.dataDir,
-        agyDir: parsed.agents?.antigravity?.dataDir
+        agyDir: parsed.agents?.antigravity?.dataDir,
+        projectsRoot: parsed.projectsRoot,
+        globalSkillsDir: parsed.globalSkillsDir
       });
       let healed = false;
       for (const vendor of ['claude', 'codex', 'antigravity'] as const) {
@@ -65,7 +103,7 @@ export async function loadOrCreateDefaultConfig(): Promise<{ config: HubConfig; 
       if (healed) {
         saveHubConfig(parsed);
       }
-      return { config: parsed, isFirstRun: false, configPath };
+      return { config: normalizeHubConfig(parsed), isFirstRun: false, configPath };
     } catch {
       // Fall back to fresh discovery if corrupted
     }
@@ -75,7 +113,10 @@ export async function loadOrCreateDefaultConfig(): Promise<{ config: HubConfig; 
   const defaultConfig: HubConfig = {
     schemaVersion: 1,
     theme: 'antigravity',
-    globalSkillsDir: env.globalSkillsSuggested,
+    // Suggestion only (parent of the OmniTool repo); saved when the user confirms Setup & Paths.
+    projectsRoot: env.projectsRootSuggested || '',
+    // Empty = <projectsRoot>/Global skills
+    globalSkillsDir: '',
     demoTelemetry: true,
     agents: {
       claude: {
@@ -128,6 +169,55 @@ export function resolveProjectOverviewPath(project: ProjectItem): { fullPath: st
     if (fs.existsSync(c.fullPath)) return c;
   }
   return candidates[0];
+}
+
+/** rootPath/AGENTS.md, else workDir/AGENTS.md (when the work folder is a separate repo with its own rules). */
+export function resolveAgentsMdPath(project: ProjectItem): { fullPath: string; source: 'root' | 'workDir' | 'none' } {
+  const rootFile = path.join(project.rootPath, 'AGENTS.md');
+  if (fs.existsSync(rootFile)) return { fullPath: rootFile, source: 'root' };
+  const workDir = getProjectWorkDir(project);
+  const workFile = path.join(workDir, 'AGENTS.md');
+  if (normalizeFsPath(workDir) !== normalizeFsPath(project.rootPath) && fs.existsSync(workFile)) {
+    return { fullPath: workFile, source: 'workDir' };
+  }
+  return { fullPath: rootFile, source: 'none' };
+}
+
+export function resolveWikiIndexPath(project: ProjectItem): string | null {
+  const p = path.join(project.rootPath, 'wiki', 'index.html');
+  try {
+    return fs.statSync(p).isFile() ? p : null;
+  } catch {
+    return null;
+  }
+}
+
+export function resolveWikiConfigPath(project: ProjectItem): string | null {
+  const p = path.join(project.rootPath, 'wiki.config.json');
+  return fs.existsSync(p) ? p : null;
+}
+
+/**
+ * New projects under the projects root get <project>/wiki.config.json from the workspace-wiki skill's
+ * template (only when the template exists and the target is absent). Only the title is filled in.
+ */
+export function scaffoldWikiConfigIfMissing(project: ProjectItem): string | null {
+  const skillDir = resolveWorkspaceWikiSkillDir();
+  if (!skillDir) return null;
+  const tpl = path.join(skillDir, 'templates', 'wiki.config.json');
+  const dest = path.join(project.rootPath, 'wiki.config.json');
+  if (!fs.existsSync(tpl) || fs.existsSync(dest)) return null;
+  const raw = fs.readFileSync(tpl, 'utf8');
+  let out = raw;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    parsed.title = project.name;
+    out = JSON.stringify(parsed, null, 2) + '\n';
+  } catch {
+    // Template is not plain JSON: copy it unchanged rather than guess.
+  }
+  fs.writeFileSync(dest, out, 'utf8');
+  return dest;
 }
 
 export function inspectProjectSkills(projectRoot: string): ProjectSkillsStatus {
@@ -281,7 +371,13 @@ export function createSessionHandoffFile(
     extraNote?: string;
   }
 ): { handoffPath: string; prompt: string } {
+  // Always the OmniTool project folder, never the work folder (a separate repo must stay clean).
   const handoffsDir = path.join(project.rootPath, '.hub', 'handoffs');
+  const workDir = getProjectWorkDir(project);
+  const agentsMd = resolveAgentsMdPath(project);
+  const wikiIndex = resolveWikiIndexPath(project);
+  const boardPath = path.join(project.rootPath, project.docsDir || 'docs', 'Workspace Board.html');
+  const hasBoard = fs.existsSync(boardPath);
   fs.mkdirSync(handoffsDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
   const handoffPath = path.join(handoffsDir, `handoff-${stamp}.md`);
@@ -290,9 +386,11 @@ export function createSessionHandoffFile(
   const lines = [
     `# Cross-Agent Handoff — ${project.name}`,
     '',
-    `- **Project Root:** \`${project.rootPath}\``,
-    `- **Rules File:** \`AGENTS.md\` (read first)`,
-    `- **Main Visual Overview:** \`docs/Workspace Board.html\``,
+    `- **Work Folder (chats start here):** \`${workDir}\``,
+    `- **OmniTool Project Folder:** \`${project.rootPath}\``,
+    `- **Rules File:** \`${agentsMd.source === 'none' ? 'AGENTS.md' : agentsMd.fullPath}\` (read first)`,
+    ...(wikiIndex ? [`- **Project Wiki:** \`${wikiIndex}\``] : []),
+    ...(hasBoard ? [`- **Workspace Board:** \`${boardPath}\``] : []),
     `- **From Agent:** ${info.sourceVendor.toUpperCase()} (${info.sourceModel || 'default'}) — "${info.sourceTitle}"`,
     `- **Target Agent:** ${info.targetVendor.toUpperCase()}`,
     `- **Created:** ${new Date().toISOString()}`,
@@ -314,13 +412,13 @@ export function createSessionHandoffFile(
   lines.push(
     '## Instructions for Receiving Agent',
     '',
-    `1. Read \`AGENTS.md\` and \`docs/Workspace Board.html\` (plus \`${overview.label}\` if present) in \`${project.rootPath}\` first.`,
-    '2. Inspect git status or recent files in the workspace to verify current state before editing.',
-    '3. Continue the task cleanly and link any new docs, diagrams, or durable notes on `docs/Workspace Board.html`.'
+    `1. Read the rules file above first${hasBoard || wikiIndex ? ', then skim the project wiki / Workspace Board' : ''} (plus \`${overview.label}\` in the project folder if present).`,
+    `2. Work in \`${workDir}\`. Inspect git status or recent files there to verify the current state before editing.`,
+    '3. Continue the task and record durable notes where the rules file says project knowledge belongs.'
   );
 
   fs.writeFileSync(handoffPath, lines.join('\n') + '\n', 'utf8');
-  const prompt = `Read "${handoffPath}" and AGENTS.md to continue "${info.sourceTitle}" in ${project.rootPath}.`;
+  const prompt = `Read "${handoffPath}" and AGENTS.md to continue "${info.sourceTitle}" in ${workDir}.`;
   return { handoffPath, prompt };
 }
 
@@ -341,8 +439,12 @@ export function scaffoldProjectDocsIfMissing(project: ProjectItem): void {
   };
 
   applyTemplate('Workspace Board.html', path.join(docsPath, 'Workspace Board.html'));
-  applyTemplate('AGENTS.md', path.join(project.rootPath, 'AGENTS.md'));
-  applyTemplate('CLAUDE.md', path.join(project.rootPath, 'CLAUDE.md'));
+  // Scaffolding only ever writes into rootPath. When the work folder is a separate repo with its own
+  // AGENTS.md, a template AGENTS.md in rootPath would shadow the real rules, so skip both rule files.
+  if (resolveAgentsMdPath(project).source !== 'workDir') {
+    applyTemplate('AGENTS.md', path.join(project.rootPath, 'AGENTS.md'));
+    applyTemplate('CLAUDE.md', path.join(project.rootPath, 'CLAUDE.md'));
+  }
 }
 
 const IMAGE_MIME_BY_EXT: Record<string, string> = {
@@ -422,7 +524,10 @@ export function readProjectDocs(project: ProjectItem): ProjectDocsPayload {
   const resolvedOverview = resolveProjectOverviewPath(project);
   const overviewPath = resolvedOverview.fullPath;
   const workspaceBoardPath = path.join(docsPath, 'Workspace Board.html');
-  const agentsMdPath = path.join(project.rootPath, 'AGENTS.md');
+  const agentsMd = resolveAgentsMdPath(project);
+  const agentsMdPath = agentsMd.fullPath;
+  const workDir = getProjectWorkDir(project);
+  const wikiIndexPath = resolveWikiIndexPath(project);
 
   const safeRead = (p: string, fallback: string) => {
     try {
@@ -452,6 +557,7 @@ export function readProjectDocs(project: ProjectItem): ProjectDocsPayload {
   return {
     projectId: project.id,
     rootPath: project.rootPath,
+    workDir,
     overviewPath,
     overviewLabel: resolvedOverview.label,
     overviewMarkdown: safeRead(
@@ -459,10 +565,18 @@ export function readProjectDocs(project: ProjectItem): ProjectDocsPayload {
       `# ${project.name}\n\nNo \`docs/Overview.md\`, \`docs/README.md\`, or \`README.md\` exists in this project yet. Click **Scaffold Missing Docs** or save edits here to create \`docs/Overview.md\`.`
     ),
     agentsMdPath,
+    agentsMdSource: agentsMd.source,
+    agentsMdUrl: pathToOmniFileUrl(agentsMdPath),
     agentsMarkdown: safeRead(
       agentsMdPath,
-      `# ${project.name} — AGENTS.md\n\nNo \`AGENTS.md\` file found in \`${project.rootPath}\` yet.`
+      `# ${project.name} — AGENTS.md\n\nNo \`AGENTS.md\` file found in \`${project.rootPath}\`${
+        workDir !== project.rootPath ? ` or \`${workDir}\`` : ''
+      } yet.`
     ),
+    wikiIndexPath,
+    wikiConfigPath: resolveWikiConfigPath(project),
+    wikiBuildAvailable: Boolean(resolveWorkspaceWikiSkillDir()),
+    wikiIndexUrl: wikiIndexPath ? pathToOmniFileUrl(wikiIndexPath) : null,
     workspaceBoardPath,
     workspaceBoardHtml: inlineLocalBoardAssets(
       safeRead(
@@ -472,90 +586,27 @@ export function readProjectDocs(project: ProjectItem): ProjectDocsPayload {
       project.rootPath,
       docsPath
     ),
-    projectSkills: inspectProjectSkills(project.rootPath),
+    // Agents load project skills from where the chat starts, so inspect the work folder.
+    projectSkills: inspectProjectSkills(workDir),
     extraFiles: extraFiles.sort((a, b) => b.updatedAt - a.updatedAt)
   };
 }
 
-export function linkSharedGlobalSkills(globalSkillsDir: string, claudeDataDir?: string | null): { ok: boolean; details: string[] } {
-  const logs: string[] = [];
-  const targetDir = path.resolve((globalSkillsDir || '').trim());
-  if (!targetDir) {
-    return { ok: false, details: ['Global skills folder path is empty.'] };
-  }
-
-  try {
-    fs.mkdirSync(targetDir, { recursive: true });
-  } catch (err) {
-    return { ok: false, details: [`Cannot create folder "${targetDir}": ${(err as Error).message}`] };
-  }
-
-  // Install starter workspace-board-author skill if absent
-  try {
-    const starterSkillSrc = path.join(getTemplatesRoot(), 'global-skills', 'workspace-board-author');
-    const starterSkillDest = path.join(targetDir, 'workspace-board-author');
-    if (fs.existsSync(starterSkillSrc) && !fs.existsSync(starterSkillDest)) {
-      fs.cpSync(starterSkillSrc, starterSkillDest, { recursive: true });
-      logs.push('Installed workspace-board-author skill into shared global skills folder.');
-    }
-  } catch (err) {
-    logs.push(`Note: skipped starter skill copy (${(err as Error).message})`);
-  }
-
-  const home = os.homedir();
-  const claudeRoot = claudeDataDir || process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
-  const targets = [
-    path.join(claudeRoot, 'skills'),
-    path.join(home, '.agents', 'skills')
-  ];
-
-  let allOk = true;
-  for (const linkPath of targets) {
-    try {
-      fs.mkdirSync(path.dirname(linkPath), { recursive: true });
-      if (fs.existsSync(linkPath)) {
-        const lstat = fs.lstatSync(linkPath);
-        if (lstat.isSymbolicLink()) {
-          let currentTarget = '';
-          try {
-            currentTarget = path.resolve(fs.realpathSync(linkPath));
-          } catch {}
-          if (currentTarget && currentTarget.toLowerCase() === targetDir.toLowerCase()) {
-            logs.push(`Already linked: ${linkPath} -> ${targetDir}`);
-            continue;
-          }
-          // Re-pointing existing junction/symlink to a new global skills directory
-          if (currentTarget && fs.existsSync(currentTarget)) {
-            try {
-              fs.cpSync(currentTarget, targetDir, { recursive: true, force: false });
-              logs.push(`Copied skills from previous target ${currentTarget} -> ${targetDir}`);
-            } catch {}
-          }
-          if (process.platform === 'win32') {
-            fs.rmdirSync(linkPath);
-          } else {
-            fs.unlinkSync(linkPath);
-          }
-        } else {
-          // Real folder: preserve existing skills by copying into shared directory and backing up folder
-          fs.cpSync(linkPath, targetDir, { recursive: true, force: false });
-          const backup = `${linkPath}.backup-${Date.now()}`;
-          fs.renameSync(linkPath, backup);
-          logs.push(`Merged existing skills from ${linkPath} (backup at ${backup})`);
-        }
-      }
-
-      if (process.platform === 'win32') {
-        execFileSync('cmd.exe', ['/c', 'mklink', '/J', linkPath, targetDir], { stdio: 'ignore' });
-      } else {
-        fs.symlinkSync(targetDir, linkPath, 'dir');
-      }
-      logs.push(`Linked ${linkPath} -> ${targetDir}`);
-    } catch (err) {
-      allOk = false;
-      logs.push(`Failed linking ${linkPath}: ${(err as Error).message}`);
-    }
-  }
-
-  return { ok: allOk, details: logs };
+/**
+ * Per-skill links from <projectsRoot>/Global skills (or the configured folder) into
+ * <claude config dir>/skills and ~/.agents/skills. Never replaces the skills folders themselves.
+ */
+export function linkSharedGlobalSkills(
+  config: HubConfig,
+  opts: { repoint?: boolean; dryRun?: boolean } = {}
+): GlobalSkillsReport {
+  const globalDir = resolveGlobalSkillsDir(config.globalSkillsDir, config.projectsRoot || suggestProjectsRoot());
+  return linkGlobalSkills({
+    globalDir,
+    claudeSkillsDir: path.join(resolveClaudeHome(config.agents.claude.dataDir), 'skills'),
+    agentsSkillsDir: path.join(os.homedir(), '.agents', 'skills'),
+    omnitoolSkillsDir: resolveOmniToolSkillsDir(),
+    repoint: opts.repoint,
+    dryRun: opts.dryRun
+  });
 }

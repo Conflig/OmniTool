@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import type { ActiveWorkerDetail, QuotaWindow, SessionSummary } from '../../shared/types';
-import { findLatestVersionedSqlite, pathsMatchProject } from '../resolveEnvironment';
+import { findLatestVersionedSqlite } from '../resolveEnvironment';
+import { pathsMatchAnyRoot } from '../projectPaths';
 import { readRecentCompleteJsonlLines } from './jsonlTail';
 
 export interface CodexWatchResult {
@@ -22,7 +23,7 @@ function formatCodexModelLabel(modelId: string): string {
   return modelId;
 }
 
-export function pollCodexTelemetry(codexDataDir: string | null, activeProjectPath: string | null): CodexWatchResult {
+export function pollCodexTelemetry(codexDataDir: string | null, projectRoots: string[]): CodexWatchResult {
   const emptyQuota: CodexWatchResult['quota'] = {
     updatedAt: null,
     planType: null,
@@ -222,8 +223,8 @@ export function pollCodexTelemetry(codexDataDir: string | null, activeProjectPat
 
       if (modelId === 'codex-auto-review') workerRole = 'guardian';
 
-      // Filter project-scoped sessions & workers strictly to activeProjectPath
-      if (!activeProjectPath || !pathsMatchProject(cwd, activeProjectPath)) {
+      // Filter project-scoped sessions & workers strictly to the project folder or its work folder
+      if (projectRoots.length === 0 || !pathsMatchAnyRoot(cwd, projectRoots)) {
         continue;
       }
 

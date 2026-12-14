@@ -8,6 +8,7 @@ import type {
 import { pollClaudeTelemetry } from './claudeWatcher';
 import { pollCodexTelemetry } from './codexWatcher';
 import { pollAntigravityTelemetry, refreshAntigravityQuotaAsync } from './antigravityWatcher';
+import { getProjectChatRoots } from '../projectPaths';
 
 export class TelemetryEngine {
   private sparklineHistory: number[] = Array(28).fill(0);
@@ -20,13 +21,15 @@ export class TelemetryEngine {
   public collectSnapshot(config: HubConfig): TelemetrySnapshot {
     const activeProject = config.projects.find(p => p.id === config.activeProjectId) || config.projects[0] || null;
     const activePath = activeProject?.rootPath || null;
+    // Chats belong to the project when their cwd is inside the project folder OR the work folder.
+    const projectRoots = getProjectChatRoots(activeProject);
 
-    const claudeRes = pollClaudeTelemetry(config.agents.claude.dataDir, activePath);
-    const codexRes = pollCodexTelemetry(config.agents.codex.dataDir, activePath);
+    const claudeRes = pollClaudeTelemetry(config.agents.claude.dataDir, projectRoots);
+    const codexRes = pollCodexTelemetry(config.agents.codex.dataDir, projectRoots);
     const agyRes = pollAntigravityTelemetry(
       config.agents.antigravity.dataDir,
       config.agents.antigravity.binaryPath,
-      activePath
+      projectRoots
     );
 
     const hiddenSet = new Set(config.hiddenSessionIds || []);
@@ -109,6 +112,7 @@ export class TelemetryEngine {
     return {
       timestamp: Date.now(),
       activeProjectPath: activePath,
+      activeProjectRoots: projectRoots,
       isDemoData,
       totalTokPerSec,
       totalTpm,

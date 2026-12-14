@@ -5,4 +5,6 @@ export interface UserConfigOverrides {
   claudeDir?: string | null;
   codexDir?: string | null;
   agyDir?: string | null;
+  projectsRoot?: string | null;
+  globalSkillsDir?: string | null;
 }

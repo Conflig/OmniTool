@@ -4,7 +4,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import type { ActiveWorkerDetail, QuotaWindow, SessionSummary } from '../../shared/types';
-import { pathsMatchProject } from '../resolveEnvironment';
+import { pathsMatchAnyRoot } from '../projectPaths';
 import { readRecentCompleteJsonlLines } from './jsonlTail';
 import { decodeAgyGenMetadata } from './protobufLite';
 
@@ -70,7 +70,7 @@ export function refreshAntigravityQuotaAsync(agyBinary: string | null, force = f
   });
 }
 
-function uriListMatchesProject(workspaceUrisRaw: unknown, activeProjectPath: string): string | null {
+function uriListMatchesProject(workspaceUrisRaw: unknown, projectRoots: string[]): string | null {
   if (!workspaceUrisRaw) return null;
   let candidates: string[] = [];
   if (typeof workspaceUrisRaw === 'string') {
@@ -89,7 +89,7 @@ function uriListMatchesProject(workspaceUrisRaw: unknown, activeProjectPath: str
         cleaned = decodeURIComponent(cleaned.replace(/^file:\/\/\//, ''));
       } catch {}
     }
-    if (pathsMatchProject(cleaned, activeProjectPath)) return cleaned;
+    if (pathsMatchAnyRoot(cleaned, projectRoots)) return cleaned;
   }
   return null;
 }
@@ -97,11 +97,11 @@ function uriListMatchesProject(workspaceUrisRaw: unknown, activeProjectPath: str
 export function pollAntigravityTelemetry(
   agyDataDir: string | null,
   agyBinary: string | null,
-  activeProjectPath: string | null
+  projectRoots: string[]
 ): { sessions: SessionSummary[]; workers: ActiveWorkerDetail[]; quota: AgyQuotaCache } {
   refreshAntigravityQuotaAsync(agyBinary, false);
 
-  if (!activeProjectPath) {
+  if (projectRoots.length === 0) {
     return { sessions: [], workers: [], quota: cachedQuota };
   }
 
@@ -139,7 +139,7 @@ export function pollAntigravityTelemetry(
       for (const row of rows) {
         const convId = String(row.conversation_id || '');
         if (!convId) continue;
-        const matchedCwd = uriListMatchesProject(row.workspace_uris, activeProjectPath);
+        const matchedCwd = uriListMatchesProject(row.workspace_uris, projectRoots);
         if (!matchedCwd) continue;
 
         const hasLock = fs.existsSync(path.join(dataDir, 'presence', `${convId}.lock`));

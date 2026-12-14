@@ -1,18 +1,34 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron';
 import type { EmbedBoundsPayload, HandoffRequest, HubConfig, LaunchRequest, ProjectItem, VendorId } from '../shared/types';
 import {
   createSessionHandoffFile,
   linkSharedGlobalSkills,
   loadOrCreateDefaultConfig,
+  normalizeHubConfig,
   readProjectDocs,
+  resolveAgentsMdPath,
   resolveProjectOverviewPath,
+  resolveWikiConfigPath,
+  resolveWikiIndexPath,
   saveHubConfig,
+  scaffoldWikiConfigIfMissing,
   scaffoldProjectDocsIfMissing,
   syncProjectSkills
 } from './configStore';
-import { discoverEnvironment } from './resolveEnvironment';
+import { discoverEnvironment, findPython, resolveWorkspaceWikiSkillDir, suggestProjectsRoot } from './resolveEnvironment';
+import {
+  getProjectAllowedRoots,
+  getProjectWorkDir,
+  normalizeFsPath,
+  resolveInsideRoots,
+  sanitizeProjectFolderName,
+  urlToLocalPath
+} from './projectPaths';
+import { installOmniFileProtocol, isWikiHtmlUrl, registerOmniFileSchemePrivileged, WikiWatcher } from './wikiProtocol';
 import { DesktopDockManager } from './desktopDockManager';
 import { AgentLauncher, isProjectRegisteredInAntigravity, registerProjectInAntigravityCli } from './agentLauncher';
 import { TelemetryEngine } from './telemetry/telemetryEngine';
@@ -31,6 +47,50 @@ let lastBoardMtimeKey = '';
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.omnitool.desktop');
+}
+
+// Custom schemes must be registered as privileged before the app is ready.
+registerOmniFileSchemePrivileged();
+
+function getActiveProject(): ProjectItem | null {
+  if (!currentConfig) return null;
+  return currentConfig.projects.find((p) => p.id === currentConfig.activeProjectId) || currentConfig.projects[0] || null;
+}
+
+const wikiWatcher = new WikiWatcher(() => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('hub:wiki:changed', { projectId: getActiveProject()?.id || null });
+  }
+});
+
+/** Opens a file/folder from a wiki or file: URL, but only inside the active project's allowed roots. */
+async function openLocalUrlNatively(href: string): Promise<{ ok: boolean; message: string }> {
+  const local = urlToLocalPath(href);
+  if (!local) return { ok: false, message: `Unsupported link: ${href}` };
+  const real = resolveInsideRoots(local, getProjectAllowedRoots(getActiveProject()));
+  if (!real) return { ok: false, message: `Blocked or missing (outside this project's folders): ${local}` };
+  const err = await shell.openPath(real);
+  return err ? { ok: false, message: `Could not open ${real}: ${err}` } : { ok: true, message: `Opened ${real}` };
+}
+
+async function openWikiLink(href: string): Promise<{ ok: boolean; message: string }> {
+  const clean = (href || '').trim();
+  if (/^(https?:|mailto:)/i.test(clean)) {
+    await shell.openExternal(clean);
+    return { ok: true, message: `Opened ${clean}` };
+  }
+  if (/^(omnitool-file:|file:)/i.test(clean)) return openLocalUrlNatively(clean);
+  return { ok: false, message: `Unsupported link: ${clean}` };
+}
+
+function isAppUrl(url: string): boolean {
+  const devUrl = process.env.ELECTRON_RENDERER_URL;
+  if (devUrl && url.startsWith(devUrl)) return true;
+  if (!devUrl && url.startsWith('file:')) {
+    const own = pathToFileURL(path.join(__dirname, '../renderer/index.html')).href;
+    return url.split('#')[0].split('?')[0].toLowerCase() === own.toLowerCase();
+  }
+  return false;
 }
 
 async function createWindow(): Promise<void> {
@@ -73,6 +133,28 @@ async function createWindow(): Promise<void> {
     }
   });
 
+  // Navigation guards: the app window never leaves the app; iframes may only show wiki HTML
+  // (omnitool-file:) or the srcdoc Workspace Board. Everything else opens natively / in the browser.
+  mainWindow.webContents.on('will-frame-navigate', (details) => {
+    const url = details.url || '';
+    if (details.isMainFrame) {
+      if (isAppUrl(url)) return;
+      details.preventDefault();
+      void openWikiLink(url);
+      return;
+    }
+    if (url.startsWith('about:')) return;
+    if (url.startsWith('omnitool-file:') && isWikiHtmlUrl(url)) return;
+    details.preventDefault();
+    void openWikiLink(url).then((res) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('hub:status', res.message);
+    });
+  });
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    void openWikiLink(url);
+    return { action: 'deny' };
+  });
+
   if (process.env.ELECTRON_RENDERER_URL) {
     await mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL);
   } else {
@@ -87,16 +169,17 @@ async function createWindow(): Promise<void> {
     mainWindow.webContents.send('hub:telemetry:push', snap);
 
     // Live auto-refresh Workspace Board.html / AGENTS.md whenever an agent edits them on disk
-    const activeProj =
-      currentConfig.projects.find((p) => p.id === currentConfig.activeProjectId) || currentConfig.projects[0];
+    const activeProj = getActiveProject();
+    wikiWatcher.sync(activeProj ? path.join(activeProj.rootPath, 'wiki') : null);
     if (activeProj) {
       const boardFile = path.join(activeProj.rootPath, activeProj.docsDir || 'docs', 'Workspace Board.html');
-      const agentsFile = path.join(activeProj.rootPath, 'AGENTS.md');
+      const agentsFile = resolveAgentsMdPath(activeProj).fullPath;
       let m1 = 0;
       let m2 = 0;
       try { if (fs.existsSync(boardFile)) m1 = fs.statSync(boardFile).mtimeMs; } catch {}
       try { if (fs.existsSync(agentsFile)) m2 = fs.statSync(agentsFile).mtimeMs; } catch {}
-      const sig = `${activeProj.id}:${m1}:${m2}`;
+      // Wiki appearing/disappearing also refreshes docs so the Wiki tab shows up without a restart.
+      const sig = `${activeProj.id}:${m1}:${agentsFile}:${m2}:${resolveWikiIndexPath(activeProj) ? 1 : 0}:${resolveWikiConfigPath(activeProj) ? 1 : 0}`;
       if (lastBoardMtimeKey && sig !== lastBoardMtimeKey) {
         mainWindow.webContents.send('hub:docs:updated', readProjectDocs(activeProj));
       }
@@ -106,6 +189,7 @@ async function createWindow(): Promise<void> {
 
   mainWindow.on('closed', () => {
     if (pollTimer) clearInterval(pollTimer);
+    wikiWatcher.close();
     dockManager?.destroy();
     dockManager = null;
     notificationManager = null;
@@ -115,7 +199,16 @@ async function createWindow(): Promise<void> {
 
 function registerIpcHandlers(): void {
   ipcMain.handle('hub:init', async () => {
-    const env = await discoverEnvironment(currentConfigPath);
+    const env = await discoverEnvironment(currentConfigPath, {
+      claudeBin: currentConfig.agents.claude.binaryPath,
+      codexBin: currentConfig.agents.codex.binaryPath,
+      agyBin: currentConfig.agents.antigravity.binaryPath,
+      claudeDir: currentConfig.agents.claude.dataDir,
+      codexDir: currentConfig.agents.codex.dataDir,
+      agyDir: currentConfig.agents.antigravity.dataDir,
+      projectsRoot: currentConfig.projectsRoot,
+      globalSkillsDir: currentConfig.globalSkillsDir
+    });
     const telemetry = telemetryEngine.collectSnapshot(currentConfig);
     return {
       config: currentConfig,
@@ -133,12 +226,14 @@ function registerIpcHandlers(): void {
       agyBin: currentConfig.agents.antigravity.binaryPath,
       claudeDir: currentConfig.agents.claude.dataDir,
       codexDir: currentConfig.agents.codex.dataDir,
-      agyDir: currentConfig.agents.antigravity.dataDir
+      agyDir: currentConfig.agents.antigravity.dataDir,
+      projectsRoot: currentConfig.projectsRoot,
+      globalSkillsDir: currentConfig.globalSkillsDir
     });
   });
 
   ipcMain.handle('hub:config:save', async (_e, nextConfig: HubConfig) => {
-    currentConfig = nextConfig;
+    currentConfig = normalizeHubConfig(nextConfig);
     isFirstRunFlag = false;
     currentConfigPath = saveHubConfig(currentConfig);
     const snap = telemetryEngine.collectSnapshot(currentConfig);
@@ -163,60 +258,106 @@ function registerIpcHandlers(): void {
     return res.canceled || res.filePaths.length === 0 ? null : res.filePaths[0];
   });
 
+  const registerProject = (payload: {
+    name: string;
+    rootPath: string;
+    scaffoldDocs: boolean;
+    workDir?: string;
+    /** New projects under the projects root also get wiki.config.json from the workspace-wiki skill. */
+    scaffoldWikiConfig?: boolean;
+  }) => {
+    try {
+      const cleanRoot = path.resolve(payload.rootPath.trim());
+      fs.mkdirSync(cleanRoot, { recursive: true });
+      const existing = currentConfig.projects.find((p) => normalizeFsPath(p.rootPath) === normalizeFsPath(cleanRoot));
+      let item: ProjectItem;
+      if (existing) {
+        item = existing;
+      } else {
+        const wd = (payload.workDir || '').trim();
+        item = {
+          id: `proj-${Date.now().toString(36)}`,
+          name: payload.name.trim() || path.basename(cleanRoot),
+          rootPath: cleanRoot,
+          docsDir: 'docs',
+          createdAt: new Date().toISOString(),
+          workDir: wd && normalizeFsPath(wd) !== normalizeFsPath(cleanRoot) ? path.resolve(wd) : undefined,
+          linkedFolders: []
+        };
+        currentConfig.projects.push(item);
+      }
+      if (payload.scaffoldDocs) {
+        // Writes only into rootPath, never into the work folder; existing files are never overwritten.
+        scaffoldProjectDocsIfMissing(item);
+      }
+      if (payload.scaffoldWikiConfig) {
+        try {
+          scaffoldWikiConfigIfMissing(item);
+        } catch {}
+      }
+      currentConfig.activeProjectId = item.id;
+      if (currentConfig.projects.length > 0) {
+        currentConfig.demoTelemetry = false;
+      }
+      saveHubConfig(currentConfig);
+
+      // Background-register the project's work folder in Antigravity via agy --new-project so
+      // Antigravity Desktop knows about it immediately (chats start in the work folder).
+      const agyCfg = currentConfig.agents.antigravity;
+      const workDir = getProjectWorkDir(item);
+      if (agyCfg.binaryPath && fs.existsSync(workDir) && !isProjectRegisteredInAntigravity(workDir, agyCfg.dataDir)) {
+        void registerProjectInAntigravityCli(agyCfg.binaryPath, workDir);
+      }
+
+      return {
+        ok: true,
+        config: currentConfig,
+        docs: readProjectDocs(item),
+        telemetry: telemetryEngine.collectSnapshot(currentConfig)
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error: (err as Error).message,
+        config: currentConfig,
+        docs: null,
+        telemetry: telemetryEngine.collectSnapshot(currentConfig)
+      };
+    }
+  };
+
+  // "Add existing folder": any folder anywhere (kept for projects that must not move).
   ipcMain.handle(
     'hub:project:add',
-    async (_e, payload: { name: string; rootPath: string; scaffoldDocs: boolean }) => {
-      try {
-        const cleanRoot = path.resolve(payload.rootPath.trim());
-        fs.mkdirSync(cleanRoot, { recursive: true });
-        const existing = currentConfig.projects.find(
-          (p) => path.resolve(p.rootPath).toLowerCase() === cleanRoot.toLowerCase()
-        );
-        let item: ProjectItem;
-        if (existing) {
-          item = existing;
-        } else {
-          item = {
-            id: `proj-${Date.now().toString(36)}`,
-            name: payload.name.trim() || path.basename(cleanRoot),
-            rootPath: cleanRoot,
-            docsDir: 'docs',
-            createdAt: new Date().toISOString()
-          };
-          currentConfig.projects.push(item);
-        }
-        if (payload.scaffoldDocs) {
-          scaffoldProjectDocsIfMissing(item);
-        }
-        currentConfig.activeProjectId = item.id;
-        if (currentConfig.projects.length > 0) {
-          currentConfig.demoTelemetry = false;
-        }
-        saveHubConfig(currentConfig);
-
-        // Background-register brand-new project in Antigravity via agy --new-project so Antigravity Desktop knows about it immediately
-        const agyCfg = currentConfig.agents.antigravity;
-        if (agyCfg.binaryPath && !isProjectRegisteredInAntigravity(item.rootPath, agyCfg.dataDir)) {
-          void registerProjectInAntigravityCli(agyCfg.binaryPath, item.rootPath);
-        }
-
-        return {
-          ok: true,
-          config: currentConfig,
-          docs: readProjectDocs(item),
-          telemetry: telemetryEngine.collectSnapshot(currentConfig)
-        };
-      } catch (err) {
-        return {
-          ok: false,
-          error: (err as Error).message,
-          config: currentConfig,
-          docs: null,
-          telemetry: telemetryEngine.collectSnapshot(currentConfig)
-        };
-      }
-    }
+    async (_e, payload: { name: string; rootPath: string; scaffoldDocs: boolean; workDir?: string }) =>
+      registerProject(payload)
   );
+
+  // "New project": <projectsRoot>/<Name>/, created if missing, then starter docs scaffolded.
+  ipcMain.handle('hub:project:create', async (_e, payload: { name: string; scaffoldDocs: boolean; projectsRoot?: string }) => {
+    const checked = sanitizeProjectFolderName(payload?.name || '');
+    const fail = (error: string) => ({
+      ok: false,
+      error,
+      config: currentConfig,
+      docs: null,
+      telemetry: telemetryEngine.collectSnapshot(currentConfig)
+    });
+    if (!checked.ok) return fail(checked.error);
+    const root = ((payload.projectsRoot || '').trim() || (currentConfig.projectsRoot || '').trim() || suggestProjectsRoot() || '').trim();
+    if (!root) return fail('Set the projects root in Setup & Paths first.');
+    if (!fs.existsSync(root)) return fail(`Projects root not found: ${root}`);
+    if (!(currentConfig.projectsRoot || '').trim() || normalizeFsPath(currentConfig.projectsRoot || '') !== normalizeFsPath(root)) {
+      // Remember the root the user just used (it was only a suggestion until now).
+      currentConfig.projectsRoot = root;
+    }
+    return registerProject({
+      name: checked.name,
+      rootPath: path.join(root, checked.name),
+      scaffoldDocs: payload.scaffoldDocs !== false,
+      scaffoldWikiConfig: payload.scaffoldDocs !== false
+    });
+  });
 
   ipcMain.handle('hub:project:remove', async (_e, projectId: string) => {
     currentConfig.projects = currentConfig.projects.filter((p) => p.id !== projectId);
@@ -254,12 +395,13 @@ function registerIpcHandlers(): void {
       fs.mkdirSync(docsDir, { recursive: true });
 
       const resolvedOverview = resolveProjectOverviewPath(proj);
+      // AGENTS.md is saved to the file that is shown (project folder first, else the work folder).
       const dest =
         payload.target === 'overview'
           ? resolvedOverview.fullPath
           : payload.target === 'board'
             ? path.join(docsDir, 'Workspace Board.html')
-            : path.join(proj.rootPath, 'AGENTS.md');
+            : resolveAgentsMdPath(proj).fullPath;
 
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, payload.content, 'utf8');
@@ -270,7 +412,8 @@ function registerIpcHandlers(): void {
   ipcMain.handle('hub:project:syncSkills', async (_e, projectId: string) => {
     const proj = currentConfig.projects.find((p) => p.id === projectId);
     if (!proj) return { ok: false, message: 'Project not found', docs: null };
-    const res = syncProjectSkills(proj.rootPath);
+    // Agents load project skills from the work folder (where chats start).
+    const res = syncProjectSkills(getProjectWorkDir(proj));
     return { ok: res.ok, message: res.message, docs: readProjectDocs(proj) };
   });
 
@@ -288,7 +431,7 @@ function registerIpcHandlers(): void {
     const launchRes = await agentLauncher.launch(
       {
         vendor: req.targetVendor,
-        projectPath: proj.rootPath,
+        projectPath: getProjectWorkDir(proj),
         prompt
       },
       currentConfig
@@ -303,10 +446,61 @@ function registerIpcHandlers(): void {
     };
   });
 
-  ipcMain.handle('hub:skills:link', async (_e, globalSkillsDir: string) => {
-    currentConfig.globalSkillsDir = globalSkillsDir;
-    saveHubConfig(currentConfig);
-    return linkSharedGlobalSkills(globalSkillsDir, currentConfig.agents.claude.dataDir);
+  ipcMain.handle(
+    'hub:skills:link',
+    async (_e, payload: { globalSkillsDir?: string; projectsRoot?: string; repoint?: boolean; dryRun?: boolean }) => {
+      if (!payload?.dryRun) {
+        if (typeof payload?.globalSkillsDir === 'string') currentConfig.globalSkillsDir = payload.globalSkillsDir.trim();
+        if (typeof payload?.projectsRoot === 'string') currentConfig.projectsRoot = payload.projectsRoot.trim();
+        saveHubConfig(currentConfig);
+      }
+      return linkSharedGlobalSkills(currentConfig, { repoint: Boolean(payload?.repoint), dryRun: Boolean(payload?.dryRun) });
+    }
+  );
+
+  // Rebuild <rootPath>/wiki from <rootPath>/wiki.config.json with the workspace-wiki skill's builder.
+  ipcMain.handle('hub:wiki:rebuild', async (_e, projectId: string) => {
+    const proj = currentConfig.projects.find((p) => p.id === projectId);
+    if (!proj) return { ok: false, output: 'Project not found', docs: null };
+    const cfgPath = resolveWikiConfigPath(proj);
+    if (!cfgPath) return { ok: false, output: `No wiki.config.json in ${proj.rootPath}`, docs: readProjectDocs(proj) };
+    const skillDir = resolveWorkspaceWikiSkillDir();
+    const script = skillDir ? path.join(skillDir, 'scripts', 'build_wiki.py') : '';
+    if (!script || !fs.existsSync(script)) {
+      return { ok: false, output: 'The workspace-wiki skill (scripts/build_wiki.py) was not found in the OmniTool repo.', docs: readProjectDocs(proj) };
+    }
+    const python = findPython();
+    if (!python) return { ok: false, output: 'Python was not found on PATH (where.exe python).', docs: readProjectDocs(proj) };
+    const args = /(^|[\\/])py(\.exe)?$/i.test(python) ? ['-3', script, '--config', cfgPath] : [script, '--config', cfgPath];
+    const result = await new Promise<{ ok: boolean; output: string }>((resolve) => {
+      execFile(
+        python,
+        args,
+        { cwd: proj.rootPath, timeout: 5 * 60_000, windowsHide: true, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } },
+        (err, stdout, stderr) => {
+          const out = [`> ${python} ${args.join(' ')}`, String(stdout || '').trim(), String(stderr || '').trim()]
+            .filter(Boolean)
+            .join('\n');
+          resolve({ ok: !err, output: err ? `${out}\n\n${err.message}` : out });
+        }
+      );
+    });
+    return { ...result, docs: readProjectDocs(proj) };
+  });
+
+  ipcMain.handle('hub:wiki:openLink', async (_e, href: string) => openWikiLink(href));
+
+  ipcMain.handle('hub:wiki:openInBrowser', async (_e, href: string) => {
+    const local = urlToLocalPath(href || '');
+    if (!local) return { ok: false, message: 'Nothing to open' };
+    const real = resolveInsideRoots(local, getProjectAllowedRoots(getActiveProject()));
+    if (!real) return { ok: false, message: `Blocked or missing: ${local}` };
+    let hash = '';
+    try {
+      hash = new URL(href).hash;
+    } catch {}
+    await shell.openExternal(pathToFileURL(real).href + hash);
+    return { ok: true, message: `Opened ${real} in the default browser` };
   });
 
   ipcMain.handle('hub:agent:launch', async (_e, req: LaunchRequest) => {
@@ -394,6 +588,7 @@ function registerIpcHandlers(): void {
 }
 
 app.whenReady().then(async () => {
+  installOmniFileProtocol(() => getProjectAllowedRoots(getActiveProject()));
   registerIpcHandlers();
   await createWindow();
 

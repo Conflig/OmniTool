@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ActiveWorkerDetail, QuotaWindow, SessionSummary } from '../../shared/types';
-import { pathsMatchProject } from '../resolveEnvironment';
+import { pathsMatchAnyRoot } from '../projectPaths';
 import { readRecentCompleteJsonlLines } from './jsonlTail';
 
 export interface ClaudeWatchResult {
@@ -37,7 +37,7 @@ function cwdToClaudeSlug(cwd: string): string {
   return cwd.replace(/[^a-zA-Z0-9_-]/g, '-');
 }
 
-export function pollClaudeTelemetry(claudeDataDir: string | null, activeProjectPath: string | null): ClaudeWatchResult {
+export function pollClaudeTelemetry(claudeDataDir: string | null, projectRoots: string[]): ClaudeWatchResult {
   const emptyQuota: ClaudeWatchResult['quota'] = {
     updatedAt: null,
     fiveHour: { label: '5-Hour Session', usedPercent: 0, resetsAtIso: null, available: false },
@@ -106,7 +106,7 @@ export function pollClaudeTelemetry(claudeDataDir: string | null, activeProjectP
     } catch {}
   }
 
-  if (!activeProjectPath) {
+  if (projectRoots.length === 0) {
     return { sessions: [], workers: [], quota };
   }
 
@@ -116,12 +116,19 @@ export function pollClaudeTelemetry(claudeDataDir: string | null, activeProjectP
     return { sessions: [], workers: [], quota };
   }
 
-  const expectedSlug = cwdToClaudeSlug(activeProjectPath).toLowerCase();
+  // Claude names transcript folders after the cwd (slug). Match the project folder and the work
+  // folder, plus sub-folders of either (slug prefix); the cwd check below drops false positives.
+  const slugs = projectRoots.map((r) => cwdToClaudeSlug(r).toLowerCase());
+  const basenames = projectRoots.map((r) => path.basename(r).toLowerCase()).filter(Boolean);
   const candidateDirs: string[] = [];
   try {
     for (const d of fs.readdirSync(projectsRoot, { withFileTypes: true })) {
       if (!d.isDirectory()) continue;
-      if (d.name.toLowerCase() === expectedSlug || d.name.toLowerCase().endsWith(path.basename(activeProjectPath).toLowerCase())) {
+      const name = d.name.toLowerCase();
+      if (
+        slugs.some((slug) => name === slug || name.startsWith(slug + '-')) ||
+        basenames.some((b) => name.endsWith(b))
+      ) {
         candidateDirs.push(path.join(projectsRoot, d.name));
       }
     }
@@ -151,8 +158,8 @@ export function pollClaudeTelemetry(claudeDataDir: string | null, activeProjectP
       const lines = readRecentCompleteJsonlLines(fullPath);
       if (lines.length === 0) continue;
 
-      const recordCwd = lines.find(l => typeof l.cwd === 'string')?.cwd || activeProjectPath;
-      if (!pathsMatchProject(recordCwd, activeProjectPath)) continue;
+      const recordCwd: string = lines.find(l => typeof l.cwd === 'string')?.cwd || projectRoots[0];
+      if (!pathsMatchAnyRoot(recordCwd, projectRoots)) continue;
 
       let modelId = 'claude-opus-5-5';
       let effort = 'high';

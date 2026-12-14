@@ -45,6 +45,6 @@ npm run build:win
 OmniTool is portable-aware (`src/main/configStore.ts`):
 
 - **Default (`%APPDATA%\OmniTool\config.local.json`):**
-  - Persists your projects, selected theme, global skills directory, custom chat renames, hidden chats, and notification preferences across rebuilds and version upgrades.
+  - Persists your projects (project folder, work folder, linked folders), projects root, selected theme, global skills directory, custom chat renames, hidden chats, and notification preferences across rebuilds and version upgrades.
 - **Side-by-Side Portable Mode (`.hub/config.local.json`):**
   - If you place `.hub/config.local.json` next to `OmniTool-Portable-*.exe` (via `PORTABLE_EXECUTABLE_DIR`) or inside the repo during `npm run dev`, OmniTool loads and updates that side-by-side file automatically.

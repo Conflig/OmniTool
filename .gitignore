@@ -6,3 +6,7 @@ dist/
 *.log
 .DS_Store
 Thumbs.db
+
+# Codex/Antigravity see the repo skills through a local junction .agents/skills -> .claude/skills
+# (git would track a junction as a second copy). OmniTool's "Sync Project Skills" recreates it.
+.agents/skills

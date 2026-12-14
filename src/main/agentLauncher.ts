@@ -6,7 +6,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { clipboard, shell } from 'electron';
 import type { HubConfig, LaunchRequest, LaunchResult } from '../shared/types';
 import { DesktopDockManager } from './desktopDockManager';
-import { findAntigravityDesktopExe, pathsMatchProject } from './resolveEnvironment';
+import { findAntigravityDesktopExe } from './resolveEnvironment';
+import { getProjectWorkDir, normalizeFsPath, pathsMatchProject } from './projectPaths';
 
 export function isProjectRegisteredInAntigravity(projectPath: string, agyDataDir?: string | null): boolean {
   if (!projectPath) return false;
@@ -289,12 +290,20 @@ export class AgentLauncher {
           }
 
           // 2. Automate Antigravity's New Conversation -> "No Project ⌄" picker -> select project or fill Open Folder dialog
+          // req.projectPath is the project's work folder (chats start there); match either folder.
+          const reqNorm = req.projectPath ? normalizeFsPath(req.projectPath) : '';
           const activeProj = config.projects.find(
-            (p) => p.rootPath.toLowerCase() === (req.projectPath || '').toLowerCase()
+            (p) =>
+              Boolean(reqNorm) &&
+              (normalizeFsPath(getProjectWorkDir(p)) === reqNorm || normalizeFsPath(p.rootPath) === reqNorm)
           );
+          // Antigravity lists projects by folder name. When chats start in a separate work folder, the
+          // OmniTool display name (e.g. "SNOW") may not match it, so use the work folder's name.
+          const usesSeparateWorkDir =
+            activeProj && normalizeFsPath(getProjectWorkDir(activeProj)) !== normalizeFsPath(activeProj.rootPath);
           workspaceResult = await this.dockManager.setAntigravityProject(
             req.projectPath,
-            activeProj?.name || path.basename(req.projectPath || '')
+            usesSeparateWorkDir || !activeProj ? path.basename(req.projectPath || '') : activeProj.name
           );
           if (!workspaceResult.ok && !req.prompt && req.projectPath) {
             clipboard.writeText(req.projectPath);

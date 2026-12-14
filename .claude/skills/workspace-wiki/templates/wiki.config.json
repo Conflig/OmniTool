@@ -1,0 +1,49 @@
+{
+  "_help": [
+    "Starter config for the workspace-wiki skill. OmniTool puts it in the project folder (beside docs/); edit, then run:",
+    "  python <skill>/scripts/build_wiki.py --config wiki.config.json",
+    "Relative paths resolve against THIS file's folder. Keys starting with _ are ignored.",
+    "title/subtitle: shown top left and in every page title.  out: output folder (default 'wiki' beside this file); OmniTool shows <out>/index.html.",
+    "projectRoot: the project's code/asset folder. Non-doc links (scripts, scenes, folders) become file:/// URLs under it. linkRoots: more roots, optional.",
+    "sources: Markdown folders. root = real folder, mount = virtual path prefix used by links in the docs ('' = none), include = globs (default **/*.md).",
+    "  Mount a folder at the path the docs already use when its pages live elsewhere (e.g. art pages beside their images).",
+    "pages: curated sidebar names and order (path = mount + path inside the source). Pages not listed follow alphabetically, named by their first heading.",
+    "categories: ordered. match = exact virtual paths or globs (** crosses folders, * does not). Exact paths beat globs. sub = optional sidebar sub-groups.",
+    "fallbackCategory: where unmatched pages go (they are also printed, so you can add a rule).",
+    "intro: HTML for the main page's first paragraph. introNote: HTML after it; {pages} becomes the page count. footer: plain text.",
+    "resources (optional): dir = folder of *.resources.json asset lists (format 'resources'), category = category id for those pages (added if missing),",
+    "  thumbnails = default folder of <asset id>.png previews, tasks = list of *.tasks.json files, each becomes a page of runnable tasks."
+  ],
+  "title": "My Project Wiki",
+  "subtitle": "",
+  "out": "wiki",
+  "projectRoot": ".",
+  "linkRoots": [],
+  "sources": [
+    { "root": "docs", "mount": "docs", "include": ["**/*.md"] }
+  ],
+  "pages": [
+    { "path": "docs/README.md", "name": "Start here" }
+  ],
+  "categories": [
+    {
+      "id": "overview",
+      "name": "Overview",
+      "slug": "overview",
+      "blurb": "What the project is and why.",
+      "match": ["docs/README.md", "docs/overview/**"]
+    },
+    {
+      "id": "reference",
+      "name": "Reference",
+      "slug": "reference",
+      "blurb": "How it works today.",
+      "match": ["docs/reference/**"],
+      "sub": [{ "name": "Generated pages", "match": ["docs/reference/generated/**"] }]
+    }
+  ],
+  "fallbackCategory": "reference",
+  "intro": "Documentation for <b>My Project</b>.",
+  "introNote": "{pages} pages, generated from the Markdown files in <code>docs/</code>. Edit those, then rebuild the wiki. Press <kbd>/</kbd> to search.",
+  "footer": "Generated from the Markdown sources. Edit the sources, not this page."
+}

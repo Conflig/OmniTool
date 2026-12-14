@@ -2,8 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   DiscoveredEnvironment,
   DockStatus,
+  GlobalSkillsReport,
   HubConfig,
+  LinkedFolder,
   ProjectDocsPayload,
+  ProjectItem,
   TelemetrySnapshot,
   ThemeId,
   VendorId
@@ -11,7 +14,36 @@ import type {
 import { renderMarkdownToHtml } from './utils/markdown';
 import ProjectMindView from './components/ProjectMindView';
 
-type ActiveTab = 'board' | 'thinking' | 'quotas' | 'agents';
+type ActiveTab = 'wiki' | 'board' | 'thinking' | 'quotas' | 'agents';
+
+/** Where chats start for a project (work folder), defaulting to the project folder. */
+function projectWorkDir(p: Pick<ProjectItem, 'rootPath' | 'workDir'>): string {
+  return (p.workDir || '').trim() || p.rootPath;
+}
+
+function samePathLoose(a: string, b: string): boolean {
+  const n = (x: string) => x.trim().replace(/[\\/]+$/, '').replace(/\//g, '\\').toLowerCase();
+  return n(a) === n(b);
+}
+
+function joinPath(root: string, name: string): string {
+  const sep = root.includes('/') && !root.includes('\\') ? '/' : '\\';
+  return root.replace(/[\\/]+$/, '') + sep + name;
+}
+
+const SKILL_STATUS_CLASS: Record<string, string> = {
+  ok: 'st-ok',
+  created: 'st-ok',
+  repointed: 'st-ok',
+  'stale-removed': 'st-ok',
+  missing: 'st-warn',
+  stale: 'st-warn',
+  conflict: 'st-warn',
+  'skipped-real-folder': 'st-warn',
+  duplicate: 'st-warn',
+  blocked: 'st-bad',
+  error: 'st-bad'
+};
 type LayoutMode = 'workspace' | 'split' | 'chat';
 
 function buildBoardThemeCss(theme: ThemeId): string {
@@ -198,6 +230,18 @@ export default function App() {
   const [newProjName, setNewProjName] = useState('');
   const [newProjPath, setNewProjPath] = useState('');
   const [newProjScaffold, setNewProjScaffold] = useState(true);
+  const [newProjMode, setNewProjMode] = useState<'new' | 'existing'>('new');
+  const [newProjRoot, setNewProjRoot] = useState('');
+  const [projSettingsDraft, setProjSettingsDraft] = useState<ProjectItem | null>(null);
+  const [skillsReport, setSkillsReport] = useState<GlobalSkillsReport | null>(null);
+
+  // Wiki tab: own back/forward stack (the frame is cross-origin, so its history is not readable)
+  const wikiFrameRef = useRef<HTMLIFrameElement | null>(null);
+  const [wikiMountSrc, setWikiMountSrc] = useState<string | null>(null);
+  const [wikiStack, setWikiStack] = useState<{ list: string[]; idx: number }>({ list: [], idx: -1 });
+  const [wikiTitle, setWikiTitle] = useState('');
+  const [wikiBuild, setWikiBuild] = useState<{ running: boolean; ok?: boolean; output: string } | null>(null);
+  const wikiExpectedRef = useRef<string | null>(null);
   const [handoffSource, setHandoffSource] = useState<{
     vendor: VendorId;
     id: string;
@@ -209,7 +253,7 @@ export default function App() {
   const [handoffNote, setHandoffNote] = useState('');
   const [skillsFeedback, setSkillsFeedback] = useState<string>('');
 
-  const anyModalOpen = showSetupModal || showNewProjectModal || Boolean(handoffSource);
+  const anyModalOpen = showSetupModal || showNewProjectModal || Boolean(handoffSource) || Boolean(projSettingsDraft);
 
   useEffect(() => {
     window.omniTool.init().then((res) => {
@@ -234,11 +278,19 @@ export default function App() {
     const unsubDocs = window.omniTool.onDocsUpdated((nextDocs) => {
       setDocs(nextDocs);
     });
+    const unsubStatus = window.omniTool.onStatus((msg) => setStatusBanner(msg));
+    const unsubWiki = window.omniTool.onWikiChanged(() => {
+      // Reload the current wiki page (keeps the page; the frame reloads itself to keep scroll position)
+      const win = wikiFrameRef.current?.contentWindow;
+      if (win) win.postMessage({ __omnitoolWikiCmd: 'reload' }, '*');
+    });
     window.omniTool.getDockStatus().then(setDockStatus).catch(() => {});
     return () => {
       unsubTelemetry();
       unsubDock();
       unsubDocs();
+      unsubStatus();
+      unsubWiki();
     };
   }, []);
 
@@ -284,6 +336,83 @@ export default function App() {
     setTelemetry(saved.telemetry);
   };
 
+  // Wiki: (re)mount the frame on the wiki index whenever the project or its wiki changes
+  const wikiIndexUrl = docs?.wikiIndexUrl || null;
+  const wikiConfigPath = docs?.wikiConfigPath || null;
+  const hasWikiTab = Boolean(wikiIndexUrl || wikiConfigPath);
+  const docsProjectId = docs?.projectId || null;
+  useEffect(() => {
+    wikiExpectedRef.current = null;
+    setWikiMountSrc(wikiIndexUrl);
+    setWikiStack(wikiIndexUrl ? { list: [wikiIndexUrl], idx: 0 } : { list: [], idx: -1 });
+    setWikiTitle('');
+  }, [docsProjectId, wikiIndexUrl]);
+
+  useEffect(() => {
+    setWikiBuild(null);
+  }, [docsProjectId]);
+
+  const handleRebuildWiki = async () => {
+    if (!docs) return;
+    setWikiBuild({ running: true, output: 'Building wiki…' });
+    const res = await window.omniTool.rebuildWiki(docs.projectId);
+    setWikiBuild({ running: false, ok: res.ok, output: res.output });
+    if (res.docs) setDocs(res.docs);
+    setStatusBanner(res.ok ? 'Wiki rebuilt.' : 'Wiki build failed — see the output in the Wiki tab.');
+  };
+
+  // Wiki tab comes first when the project has a wiki; fall back to the board when it does not
+  const lastTabProjectRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!docsProjectId) return;
+    if (lastTabProjectRef.current !== docsProjectId) {
+      lastTabProjectRef.current = docsProjectId;
+      if (wikiIndexUrl && activeTab === 'board') setActiveTab('wiki');
+    }
+    if (!hasWikiTab && activeTab === 'wiki') setActiveTab('board');
+  }, [docsProjectId, wikiIndexUrl, hasWikiTab, activeTab]);
+
+  const navigateWiki = (url: string) => {
+    const frame = wikiFrameRef.current;
+    if (!frame) return;
+    wikiExpectedRef.current = url;
+    frame.src = url;
+  };
+
+  const wikiGo = (delta: number) => {
+    const nextIdx = wikiStack.idx + delta;
+    if (nextIdx < 0 || nextIdx >= wikiStack.list.length) return;
+    setWikiStack({ list: wikiStack.list, idx: nextIdx });
+    navigateWiki(wikiStack.list[nextIdx]);
+  };
+
+  // Messages from the wiki frame's injected bridge (location reports + links to open natively)
+  useEffect(() => {
+    const onWikiMessage = async (ev: MessageEvent) => {
+      const data = ev.data;
+      if (!data || data.__omnitoolWiki !== true) return;
+      if (!wikiFrameRef.current || ev.source !== wikiFrameRef.current.contentWindow) return;
+      if (data.type === 'location' && typeof data.href === 'string') {
+        setWikiTitle(typeof data.title === 'string' ? data.title : '');
+        const expected = wikiExpectedRef.current;
+        wikiExpectedRef.current = null;
+        if (expected && expected.split('#')[0] === String(data.href).split('#')[0]) return;
+        setWikiStack((prev) => {
+          if (prev.list[prev.idx] === data.href) return prev;
+          const list = [...prev.list.slice(0, prev.idx + 1), data.href as string];
+          return { list, idx: list.length - 1 };
+        });
+        return;
+      }
+      if ((data.type === 'open-native' || data.type === 'open-external') && typeof data.href === 'string') {
+        const res = await window.omniTool.openWikiLink(data.href);
+        setStatusBanner(res.message);
+      }
+    };
+    window.addEventListener('message', onWikiMessage);
+    return () => window.removeEventListener('message', onWikiMessage);
+  }, []);
+
   // Handle clicks on file/URL links inside the Workspace Board HTML iframe
   useEffect(() => {
     const onMessage = async (ev: MessageEvent) => {
@@ -318,14 +447,16 @@ export default function App() {
     if (layoutMode === 'workspace') {
       setLayoutMode('split');
     }
+    const workDir = projectWorkDir(activeProject);
     setStatusBanner(
       sessionTitle
         ? `Opening "${sessionTitle}" in ${vendor.toUpperCase()} Desktop...`
-        : `Opening ${vendor.toUpperCase()} Desktop in ${activeProject.rootPath}...`
+        : `Opening ${vendor.toUpperCase()} Desktop in ${workDir}...`
     );
     const res = await window.omniTool.launchAgent({
       vendor,
-      projectPath: activeProject.rootPath,
+      // Chats always start in the work folder (defaults to the project folder)
+      projectPath: workDir,
       sessionId,
       sessionTitle,
       reviewMode
@@ -439,6 +570,70 @@ export default function App() {
     if (closePane) {
       setLayoutMode('workspace');
     }
+  };
+
+  const handleCreateNamedProject = async () => {
+    const name = newProjName.trim();
+    if (!name) {
+      setStatusBanner('Type a project name first.');
+      return;
+    }
+    const res = await window.omniTool.createProject({
+      name,
+      scaffoldDocs: newProjScaffold,
+      projectsRoot: newProjRoot.trim() || undefined
+    });
+    if (res.ok === false) {
+      setStatusBanner(`Could not create project: ${res.error || 'Invalid name'}`);
+      return;
+    }
+    setConfig(res.config);
+    setDocs(res.docs);
+    setTelemetry(res.telemetry);
+    setSelectedSessionKey(null);
+    setShowNewProjectModal(false);
+    setNewProjName('');
+    setStatusBanner(`Created project "${name}" in ${res.docs?.rootPath || 'the projects root'}.`);
+  };
+
+  const handleSaveProjectSettings = async () => {
+    if (!config || !projSettingsDraft) return;
+    const d = projSettingsDraft;
+    const wd = (d.workDir || '').trim();
+    const cleaned: ProjectItem = {
+      ...d,
+      name: d.name.trim() || d.rootPath.split(/[\\/]/).filter(Boolean).pop() || 'Project',
+      workDir: wd && !samePathLoose(wd, d.rootPath) ? wd : undefined,
+      linkedFolders: (d.linkedFolders || [])
+        .filter((lf) => lf.path.trim())
+        .map((lf) => ({ label: lf.label.trim() || lf.path.trim().split(/[\\/]/).filter(Boolean).pop() || 'Folder', path: lf.path.trim() }))
+    };
+    const projects = config.projects.map((p) => (p.id === cleaned.id ? cleaned : p));
+    await updateConfig({ projects });
+    setProjSettingsDraft(null);
+    const refreshed = await window.omniTool.readDocs(cleaned.id);
+    if (refreshed && cleaned.id === activeProject?.id) setDocs(refreshed);
+    setStatusBanner(`Saved settings for "${cleaned.name}".`);
+  };
+
+  const updateDraftLinked = (idx: number, patch: Partial<LinkedFolder>) => {
+    if (!projSettingsDraft) return;
+    const list = [...(projSettingsDraft.linkedFolders || [])];
+    list[idx] = { ...list[idx], ...patch };
+    setProjSettingsDraft({ ...projSettingsDraft, linkedFolders: list });
+  };
+
+  const handleLinkGlobalSkills = async (repoint: boolean) => {
+    if (!config) return;
+    const res = await window.omniTool.linkGlobalSkills({
+      globalSkillsDir: config.globalSkillsDir,
+      projectsRoot: config.projectsRoot,
+      repoint
+    });
+    setSkillsReport(res);
+    setStatusBanner(res.details[0] || (res.ok ? 'Global skills linked' : 'Global skills: see Setup & Paths'));
+    const refreshed = await window.omniTool.discoverEnvironment();
+    setEnv(refreshed);
   };
 
   const handleCreateOrImportProject = async (rootPath: string, name?: string, scaffold = true) => {
@@ -568,25 +763,32 @@ export default function App() {
             value={activeProject?.id || ''}
             onChange={(e) => handleSelectProject(e.target.value)}
           >
-            {config.projects.length === 0 && <option value="">No project selected — click + Add Project</option>}
+            {config.projects.length === 0 && <option value="">No project selected — click + New / Add Project</option>}
             {config.projects.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name} — {p.rootPath}
+                {p.name} — {projectWorkDir(p)}
               </option>
             ))}
           </select>
 
-          <button className="deck-btn" onClick={() => setShowNewProjectModal(true)}>
-            + Add / Create Project
+          <button
+            className="deck-btn"
+            onClick={() => {
+              setNewProjMode('new');
+              setNewProjRoot(config.projectsRoot || env?.projectsRootSuggested || '');
+              setShowNewProjectModal(true);
+            }}
+          >
+            + New / Add Project
           </button>
 
           {activeProject && (
             <button
               className="deck-btn"
-              onClick={() => window.omniTool.openPathInExplorer(activeProject.rootPath)}
-              title="Open project directory in OS file explorer"
+              onClick={() => setProjSettingsDraft({ ...activeProject, linkedFolders: [...(activeProject.linkedFolders || [])] })}
+              title="Project settings: name, work folder (where chats start) and linked folders"
             >
-              Folder ↗
+              ⚙ Project
             </button>
           )}
         </div>
@@ -685,21 +887,21 @@ export default function App() {
                 <button
                   className="sidebar-new-btn claude"
                   onClick={() => handleLaunch('claude')}
-                  title={`New Claude chat in ${activeProject.rootPath}`}
+                  title={`New Claude chat in ${projectWorkDir(activeProject)}`}
                 >
                   <span className="mind-vendor-dot claude" /> + Claude
                 </button>
                 <button
                   className="sidebar-new-btn codex"
                   onClick={() => handleLaunch('codex')}
-                  title={`New Codex chat in ${activeProject.rootPath}`}
+                  title={`New Codex chat in ${projectWorkDir(activeProject)}`}
                 >
                   <span className="mind-vendor-dot codex" /> + Codex
                 </button>
                 <button
                   className="sidebar-new-btn antigravity"
                   onClick={() => handleLaunch('antigravity')}
-                  title={`New Antigravity chat in ${activeProject.rootPath}`}
+                  title={`New Antigravity chat in ${projectWorkDir(activeProject)}`}
                 >
                   <span className="mind-vendor-dot antigravity" /> + Agy
                 </button>
@@ -715,7 +917,7 @@ export default function App() {
                 </div>
                 <div className="empty-chats-sub">
                   {activeProject
-                    ? `Start a new chat rooted in ${activeProject.rootPath}:`
+                    ? `Start a new chat in ${projectWorkDir(activeProject)}:`
                     : 'Add or select a project folder above to start chatting.'}
                 </div>
                 {activeProject && (
@@ -886,7 +1088,11 @@ export default function App() {
               title="Click to configure or change your shared Global Skills folder"
             >
               ● Global Skills:{' '}
-              {env?.globalSkillsLinked.claudeLinked && env?.globalSkillsLinked.agentsLinked ? 'Linked ✓' : 'Configure…'}
+              {env?.globalSkillsLinked.claudeLinked && env?.globalSkillsLinked.agentsLinked
+                ? `${env.globalSkillsLinked.skillCount || 0} linked ✓`
+                : env?.globalSkillsLinked.issues
+                  ? `${env.globalSkillsLinked.issues} to check…`
+                  : 'Configure…'}
             </button>
             {(config.hiddenSessionIds?.length || 0) > 0 ? (
               <button className="restore-hidden-btn" onClick={handleRestoreHiddenChats}>
@@ -903,6 +1109,11 @@ export default function App() {
           {layoutMode !== 'chat' && (
             <main className="docs-pane">
               <nav className="tab-bar">
+                {hasWikiTab && (
+                  <button className={`tab-btn ${activeTab === 'wiki' ? 'active' : ''}`} onClick={() => setActiveTab('wiki')}>
+                    📖 Wiki
+                  </button>
+                )}
                 <button className={`tab-btn ${activeTab === 'board' ? 'active' : ''}`} onClick={() => setActiveTab('board')}>
                   🗂️ Workspace Board
                 </button>
@@ -918,9 +1129,38 @@ export default function App() {
               </nav>
 
               <div className="breadcrumb-bar">
-                <span>
-                  {activeProject ? `${activeProject.rootPath} / ${activeProject.docsDir}` : 'Select or create a project'}
-                </span>
+                {activeProject ? (
+                  <div className="folder-quick-row">
+                    <button
+                      className="mini-btn folder-chip"
+                      onClick={() => window.omniTool.openPathInExplorer(activeProject.rootPath)}
+                      title={`Project folder: ${activeProject.rootPath}`}
+                    >
+                      📁 Project
+                    </button>
+                    {!samePathLoose(projectWorkDir(activeProject), activeProject.rootPath) && (
+                      <button
+                        className="mini-btn folder-chip"
+                        onClick={() => window.omniTool.openPathInExplorer(projectWorkDir(activeProject))}
+                        title={`Work folder (chats start here): ${projectWorkDir(activeProject)}`}
+                      >
+                        📁 Work
+                      </button>
+                    )}
+                    {(activeProject.linkedFolders || []).map((lf, idx) => (
+                      <button
+                        key={`${lf.path}-${idx}`}
+                        className="mini-btn folder-chip"
+                        onClick={() => window.omniTool.openPathInExplorer(lf.path)}
+                        title={lf.path}
+                      >
+                        📁 {lf.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <span>Select or create a project</span>
+                )}
                 {activeProject && (
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                     {docs?.projectSkills?.needsSync ? (
@@ -967,6 +1207,133 @@ export default function App() {
               </div>
 
               <div className="tab-content">
+                {/* TAB 0: PROJECT WIKI (<rootPath>/wiki/index.html via omnitool-file:). Kept mounted so the page survives tab switches. */}
+                {docs?.wikiIndexUrl && wikiMountSrc && (
+                  <div
+                    className="y2k-card"
+                    style={{
+                      height: 'calc(100vh - 215px)',
+                      display: activeTab === 'wiki' ? 'flex' : 'none',
+                      flexDirection: 'column',
+                      marginBottom: 0
+                    }}
+                  >
+                    <div className="wiki-toolbar">
+                      <button className="mini-btn" disabled={wikiStack.idx <= 0} onClick={() => wikiGo(-1)} title="Back">
+                        ◀
+                      </button>
+                      <button
+                        className="mini-btn"
+                        disabled={wikiStack.idx >= wikiStack.list.length - 1}
+                        onClick={() => wikiGo(1)}
+                        title="Forward"
+                      >
+                        ▶
+                      </button>
+                      <button
+                        className="mini-btn"
+                        title="Wiki home (wiki/index.html)"
+                        onClick={() => {
+                          if (!docs?.wikiIndexUrl) return;
+                          const home = docs.wikiIndexUrl;
+                          setWikiStack((prev) => {
+                            if (prev.list[prev.idx] === home) return prev;
+                            const list = [...prev.list.slice(0, prev.idx + 1), home];
+                            return { list, idx: list.length - 1 };
+                          });
+                          navigateWiki(home);
+                        }}
+                      >
+                        ⌂ Home
+                      </button>
+                      <button
+                        className="mini-btn"
+                        title="Reload this page"
+                        onClick={() => wikiFrameRef.current?.contentWindow?.postMessage({ __omnitoolWikiCmd: 'reload' }, '*')}
+                      >
+                        ↻
+                      </button>
+                      <span className="wiki-location" title={wikiStack.list[wikiStack.idx] || ''}>
+                        {wikiTitle ? `${wikiTitle} — ` : ''}
+                        {(() => {
+                          try {
+                            return decodeURIComponent(new URL(wikiStack.list[wikiStack.idx] || docs.wikiIndexUrl).pathname).replace(/^\/(?=[A-Za-z]:)/, '');
+                          } catch {
+                            return '';
+                          }
+                        })()}
+                      </span>
+                      {docs.wikiConfigPath && (
+                        <button
+                          className="mini-btn"
+                          disabled={Boolean(wikiBuild?.running) || !docs.wikiBuildAvailable}
+                          title={
+                            docs.wikiBuildAvailable
+                              ? `Run the workspace-wiki builder with ${docs.wikiConfigPath}`
+                              : 'The workspace-wiki skill was not found in the OmniTool repo'
+                          }
+                          onClick={() => void handleRebuildWiki()}
+                        >
+                          {wikiBuild?.running ? 'Building…' : '⟳ Rebuild wiki'}
+                        </button>
+                      )}
+                      <button
+                        className="mini-btn"
+                        title="Open this page in the default web browser"
+                        onClick={async () => {
+                          const res = await window.omniTool.openWikiInBrowser(wikiStack.list[wikiStack.idx] || docs.wikiIndexUrl!);
+                          setStatusBanner(res.message);
+                        }}
+                      >
+                        Open in browser ↗
+                      </button>
+                    </div>
+                    {wikiBuild && !wikiBuild.running && (
+                      <WikiBuildOutput build={wikiBuild} onClose={() => setWikiBuild(null)} />
+                    )}
+                    <iframe
+                      key={docs.projectId}
+                      ref={wikiFrameRef}
+                      title="Project Wiki"
+                      // Own origin (omnitool-file://local), so allow-same-origin only lets the wiki's JS use
+                      // localStorage/fetch for its own files; it cannot reach the OmniTool window.
+                      sandbox="allow-scripts allow-same-origin allow-forms"
+                      src={wikiMountSrc}
+                      style={{
+                        flex: 1,
+                        width: '100%',
+                        border: '1px solid var(--border-bevel)',
+                        borderRadius: 8,
+                        background: 'var(--bg-main)'
+                      }}
+                    />
+                  </div>
+                )}
+
+                {activeTab === 'wiki' && docs && !docs.wikiIndexUrl && docs.wikiConfigPath && (
+                  <div className="y2k-card">
+                    <div className="y2k-card-header">
+                      <h3>No wiki built yet</h3>
+                      <button
+                        className="mini-btn"
+                        disabled={Boolean(wikiBuild?.running) || !docs.wikiBuildAvailable}
+                        onClick={() => void handleRebuildWiki()}
+                      >
+                        {wikiBuild?.running ? 'Building…' : '⟳ Build wiki'}
+                      </button>
+                    </div>
+                    <p style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                      This project has <code>{docs.wikiConfigPath}</code> but no <code>wiki/index.html</code> yet.
+                      {docs.wikiBuildAvailable
+                        ? ' Build it with the workspace-wiki skill.'
+                        : ' The workspace-wiki skill was not found in the OmniTool repo, so it cannot be built from here.'}
+                    </p>
+                    {wikiBuild && !wikiBuild.running && (
+                      <WikiBuildOutput build={wikiBuild} onClose={() => setWikiBuild(null)} />
+                    )}
+                  </div>
+                )}
+
                 {/* TAB 1: WORKSPACE BOARD.HTML (MAIN USER OVERVIEW) */}
                 {activeTab === 'board' && (
                   <div className="y2k-card" style={{ height: 'calc(100vh - 215px)', display: 'flex', flexDirection: 'column', marginBottom: 0 }}>
@@ -1149,7 +1516,16 @@ export default function App() {
                 {activeTab === 'agents' && (
                   <div className="y2k-card">
                     <div className="y2k-card-header">
-                      <h3>{docs?.agentsMdPath || 'AGENTS.md'} (Shared with CLAUDE.md via @AGENTS.md)</h3>
+                      <h3>
+                        {docs?.agentsMdPath || 'AGENTS.md'}{' '}
+                        <span style={{ fontWeight: 400, fontSize: 11, color: 'var(--text-muted)' }}>
+                          {docs?.agentsMdSource === 'workDir'
+                            ? '(from the work folder — the project folder has no AGENTS.md)'
+                            : docs?.agentsMdSource === 'root'
+                              ? '(project folder)'
+                              : '(not created yet)'}
+                        </span>
+                      </h3>
                       <div style={{ display: 'flex', gap: 8 }}>
                         {!editingAgentsMd ? (
                           <button
@@ -1194,8 +1570,24 @@ export default function App() {
                     ) : (
                       <div
                         className="md-body"
+                        onClick={async (e) => {
+                          const a = (e.target as HTMLElement).closest('a[href]') as HTMLAnchorElement | null;
+                          if (!a) return;
+                          // Never let a doc link navigate the OmniTool window itself
+                          e.preventDefault();
+                          const href = a.getAttribute('href') || '';
+                          if (href.startsWith('#')) {
+                            const target = e.currentTarget.querySelector(`[id="${CSS.escape(href.slice(1))}"]`);
+                            target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            return;
+                          }
+                          const res = await window.omniTool.openWikiLink(href);
+                          setStatusBanner(res.message);
+                        }}
                         dangerouslySetInnerHTML={{
-                          __html: renderMarkdownToHtml(docs?.agentsMarkdown || '# No AGENTS.md yet')
+                          __html: renderMarkdownToHtml(docs?.agentsMarkdown || '# No AGENTS.md yet', {
+                            baseUrl: docs?.agentsMdUrl
+                          })
                         }}
                       />
                     )}
@@ -1226,10 +1618,10 @@ export default function App() {
                   {dockStatus.vendor === 'antigravity' && activeProject && (
                     <button
                       className="mini-btn"
-                      title={`Antigravity workspace guard: make sure Antigravity is set to ${activeProject.rootPath}. Click to copy path.`}
+                      title={`Antigravity workspace guard: make sure Antigravity is set to ${projectWorkDir(activeProject)}. Click to copy path.`}
                       onClick={() => {
-                        navigator.clipboard.writeText(activeProject.rootPath);
-                        setStatusBanner(`Copied active project path (${activeProject.rootPath}) for Antigravity workspace.`);
+                        navigator.clipboard.writeText(projectWorkDir(activeProject));
+                        setStatusBanner(`Copied work folder path (${projectWorkDir(activeProject)}) for Antigravity workspace.`);
                       }}
                     >
                       📋 {activeProject.name}
@@ -1292,9 +1684,9 @@ export default function App() {
           <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
             <h2 style={{ marginBottom: 6 }}>Cross-Agent Handoff</h2>
             <p style={{ color: 'var(--text-secondary)', marginBottom: 14, fontSize: 12 }}>
-              Saves a handoff brief in <code>.hub/handoffs/</code> referencing <code>AGENTS.md</code> and{' '}
-              <code>docs/Workspace Board.html</code>, then opens a fresh chat in your target agent rooted in{' '}
-              <code>{activeProject.rootPath}</code>.
+              Saves a handoff brief in the project folder (<code>.hub/handoffs/</code>, never the work folder)
+              pointing at the rules file and the project wiki / Workspace Board, then opens a fresh chat in your
+              target agent in <code>{projectWorkDir(activeProject)}</code>.
             </p>
 
             <div className="form-row">
@@ -1344,46 +1736,107 @@ export default function App() {
         </div>
       )}
 
-      {/* Add / Create Project Modal */}
+      {/* New Project / Add Existing Folder Modal */}
       {showNewProjectModal && (
         <div className="modal-backdrop" onClick={() => setShowNewProjectModal(false)}>
           <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
-            <h2 style={{ marginBottom: 12 }}>Add or Create Project Directory</h2>
-            <div className="form-row">
-              <label>Project Root Folder (Never hardcoded — stored in local config)</label>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input
-                  className="form-input"
-                  placeholder="Select or paste folder path..."
-                  value={newProjPath}
-                  onChange={(e) => setNewProjPath(e.target.value)}
-                />
-                <button
-                  className="deck-btn"
-                  onClick={async () => {
-                    const picked = await window.omniTool.pickFolder('Select Project Root Folder');
-                    if (picked) {
-                      setNewProjPath(picked);
-                      if (!newProjName) {
-                        setNewProjName(picked.split(/[\\/]/).filter(Boolean).pop() || '');
-                      }
-                    }
-                  }}
-                >
-                  Browse…
-                </button>
-              </div>
+            <h2 style={{ marginBottom: 12 }}>New Project or Existing Folder</h2>
+            <div className="seg-row">
+              <button
+                className={`mini-btn ${newProjMode === 'new' ? 'dock-active' : ''}`}
+                style={{ flex: 1, padding: '7px 10px' }}
+                onClick={() => setNewProjMode('new')}
+              >
+                New project (folder under projects root)
+              </button>
+              <button
+                className={`mini-btn ${newProjMode === 'existing' ? 'dock-active' : ''}`}
+                style={{ flex: 1, padding: '7px 10px' }}
+                onClick={() => setNewProjMode('existing')}
+              >
+                Add existing folder
+              </button>
             </div>
 
-            <div className="form-row">
-              <label>Display Name</label>
-              <input
-                className="form-input"
-                placeholder="My Game / SaaS Backend"
-                value={newProjName}
-                onChange={(e) => setNewProjName(e.target.value)}
-              />
-            </div>
+            {newProjMode === 'new' ? (
+              <>
+                <div className="form-row">
+                  <label>Project Name (becomes the folder name)</label>
+                  <input
+                    className="form-input"
+                    autoFocus
+                    placeholder="MyGame"
+                    value={newProjName}
+                    onChange={(e) => setNewProjName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void handleCreateNamedProject();
+                    }}
+                  />
+                </div>
+                <div className="form-row">
+                  <label>Projects Root</label>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input
+                      className="form-input"
+                      placeholder="Pick the folder that holds all your OmniTool projects"
+                      value={newProjRoot}
+                      onChange={(e) => setNewProjRoot(e.target.value)}
+                    />
+                    <button
+                      className="deck-btn"
+                      onClick={async () => {
+                        const picked = await window.omniTool.pickFolder('Select Projects Root Folder');
+                        if (picked) setNewProjRoot(picked);
+                      }}
+                    >
+                      Browse…
+                    </button>
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4, fontFamily: 'Consolas, monospace' }}>
+                    {newProjRoot.trim() && newProjName.trim()
+                      ? `Creates ${joinPath(newProjRoot.trim(), newProjName.trim())}`
+                      : 'The new folder is created inside the projects root.'}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="form-row">
+                  <label>Project Folder (stored in the local config only)</label>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input
+                      className="form-input"
+                      placeholder="Select or paste folder path..."
+                      value={newProjPath}
+                      onChange={(e) => setNewProjPath(e.target.value)}
+                    />
+                    <button
+                      className="deck-btn"
+                      onClick={async () => {
+                        const picked = await window.omniTool.pickFolder('Select Project Folder');
+                        if (picked) {
+                          setNewProjPath(picked);
+                          if (!newProjName) {
+                            setNewProjName(picked.split(/[\\/]/).filter(Boolean).pop() || '');
+                          }
+                        }
+                      }}
+                    >
+                      Browse…
+                    </button>
+                  </div>
+                </div>
+                <div className="form-row">
+                  <label>Display Name</label>
+                  <input
+                    className="form-input"
+                    placeholder="My Game / SaaS Backend"
+                    value={newProjName}
+                    onChange={(e) => setNewProjName(e.target.value)}
+                  />
+                </div>
+              </>
+            )}
 
             <div className="form-row">
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
@@ -1393,21 +1846,161 @@ export default function App() {
                   onChange={(e) => setNewProjScaffold(e.target.checked)}
                 />
                 <span>
-                  Initialize missing <code>docs/Workspace Board.html</code>, <code>AGENTS.md</code>, and{' '}
-                  <code>CLAUDE.md</code> (never overwrites existing files)
+                  Create missing <code>docs/Workspace Board.html</code>, <code>AGENTS.md</code> and <code>CLAUDE.md</code>{' '}
+                  in the project folder (never overwrites existing files)
                 </span>
               </label>
             </div>
+            <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+              Chats start in the project folder. If the real work happens in another folder (its own git repo), set
+              a work folder and linked folders afterwards with <b>⚙ Project</b>.
+            </p>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
               <button className="mini-btn" onClick={() => setShowNewProjectModal(false)}>
                 Cancel
               </button>
-              <button
-                className="gel-btn gel-codex"
-                onClick={() => handleCreateOrImportProject(newProjPath, newProjName, newProjScaffold)}
-              >
-                Save &amp; Switch to Project
+              {newProjMode === 'new' ? (
+                <button className="gel-btn gel-codex" onClick={() => void handleCreateNamedProject()}>
+                  Create &amp; Switch to Project
+                </button>
+              ) : (
+                <button
+                  className="gel-btn gel-codex"
+                  onClick={() => handleCreateOrImportProject(newProjPath, newProjName, newProjScaffold)}
+                >
+                  Add &amp; Switch to Project
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Project Settings Modal: name, work folder, linked folders */}
+      {projSettingsDraft && (
+        <div className="modal-backdrop" onClick={() => setProjSettingsDraft(null)}>
+          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ marginBottom: 12 }}>Project Settings — {projSettingsDraft.name}</h2>
+            <div className="form-row">
+              <label>Display Name</label>
+              <input
+                className="form-input"
+                value={projSettingsDraft.name}
+                onChange={(e) => setProjSettingsDraft({ ...projSettingsDraft, name: e.target.value })}
+              />
+            </div>
+            <div className="form-row">
+              <label>Project Folder (docs, wiki/, handoffs, starter files)</label>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  className="form-input"
+                  value={projSettingsDraft.rootPath}
+                  onChange={(e) => setProjSettingsDraft({ ...projSettingsDraft, rootPath: e.target.value })}
+                />
+                <button
+                  className="deck-btn"
+                  onClick={async () => {
+                    const picked = await window.omniTool.pickFolder('Select Project Folder');
+                    if (picked) setProjSettingsDraft({ ...projSettingsDraft, rootPath: picked });
+                  }}
+                >
+                  Browse…
+                </button>
+              </div>
+            </div>
+            <div className="form-row">
+              <label>Work Folder (where chats start; leave empty = project folder)</label>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  className="form-input"
+                  placeholder={projSettingsDraft.rootPath}
+                  value={projSettingsDraft.workDir || ''}
+                  onChange={(e) => setProjSettingsDraft({ ...projSettingsDraft, workDir: e.target.value })}
+                />
+                <button
+                  className="deck-btn"
+                  onClick={async () => {
+                    const picked = await window.omniTool.pickFolder('Select Work Folder (chats start here)');
+                    if (picked) setProjSettingsDraft({ ...projSettingsDraft, workDir: picked });
+                  }}
+                >
+                  Browse…
+                </button>
+                {(projSettingsDraft.workDir || '').trim() && (
+                  <button className="mini-btn" onClick={() => setProjSettingsDraft({ ...projSettingsDraft, workDir: '' })}>
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="form-row">
+              <label>Linked Folders (quick "open in Explorer" buttons; wiki links may open files inside them)</label>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {(projSettingsDraft.linkedFolders || []).map((lf, idx) => (
+                  <div key={idx} style={{ display: 'flex', gap: 6 }}>
+                    <input
+                      className="form-input"
+                      style={{ maxWidth: 140 }}
+                      placeholder="Label"
+                      value={lf.label}
+                      onChange={(e) => updateDraftLinked(idx, { label: e.target.value })}
+                    />
+                    <input
+                      className="form-input"
+                      placeholder="Folder path"
+                      value={lf.path}
+                      onChange={(e) => updateDraftLinked(idx, { path: e.target.value })}
+                    />
+                    <button
+                      className="deck-btn"
+                      onClick={async () => {
+                        const picked = await window.omniTool.pickFolder('Select Linked Folder');
+                        if (picked) {
+                          updateDraftLinked(idx, {
+                            path: picked,
+                            label: lf.label || picked.split(/[\\/]/).filter(Boolean).pop() || ''
+                          });
+                        }
+                      }}
+                    >
+                      Browse…
+                    </button>
+                    <button
+                      className="icon-mini-btn danger"
+                      title="Remove this link (the folder itself is untouched)"
+                      onClick={() =>
+                        setProjSettingsDraft({
+                          ...projSettingsDraft,
+                          linkedFolders: (projSettingsDraft.linkedFolders || []).filter((_x, k) => k !== idx)
+                        })
+                      }
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
+                <div>
+                  <button
+                    className="mini-btn"
+                    onClick={() =>
+                      setProjSettingsDraft({
+                        ...projSettingsDraft,
+                        linkedFolders: [...(projSettingsDraft.linkedFolders || []), { label: '', path: '' }]
+                      })
+                    }
+                  >
+                    + Add linked folder
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+              <button className="mini-btn" onClick={() => setProjSettingsDraft(null)}>
+                Cancel
+              </button>
+              <button className="gel-btn gel-codex" onClick={() => void handleSaveProjectSettings()}>
+                Save Project Settings
               </button>
             </div>
           </div>
@@ -1456,32 +2049,76 @@ export default function App() {
 
             <div className="y2k-card">
               <div className="y2k-card-header">
-                <h3>Shared Global Skills Folder (~/.claude/skills &amp; ~/.agents/skills)</h3>
-                <button
-                  className="mini-btn"
-                  onClick={() => window.omniTool.openPathInExplorer(config.globalSkillsDir)}
-                  title="Open shared global skills folder in Explorer"
-                >
-                  Open Folder ↗
-                </button>
-              </div>
-              <div style={{ fontSize: 11.5, fontFamily: 'Consolas, monospace', color: 'var(--text-secondary)', marginBottom: 8, lineHeight: 1.6 }}>
-                <div>
-                  <b>~/.claude/skills:</b>{' '}
-                  {env?.globalSkillsLinked.claudeLinked
-                    ? `Linked → ${env.globalSkillsLinked.claudeTarget}`
-                    : 'Not linked yet (separate folder)'}
-                </div>
-                <div>
-                  <b>~/.agents/skills:</b>{' '}
-                  {env?.globalSkillsLinked.agentsLinked
-                    ? `Linked → ${env.globalSkillsLinked.agentsTarget}`
-                    : 'Not linked yet (separate folder)'}
-                </div>
+                <h3>Projects Root (one folder per project)</h3>
+                {config.projectsRoot && (
+                  <button className="mini-btn" onClick={() => window.omniTool.openPathInExplorer(config.projectsRoot!)}>
+                    Open Folder ↗
+                  </button>
+                )}
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <input
                   className="form-input"
+                  placeholder={env?.projectsRootSuggested || 'Pick the folder that holds all your OmniTool projects'}
+                  value={config.projectsRoot || ''}
+                  onChange={(e) => setConfig({ ...config, projectsRoot: e.target.value })}
+                />
+                <button
+                  className="deck-btn"
+                  onClick={async () => {
+                    const picked = await window.omniTool.pickFolder('Select Projects Root Folder');
+                    if (picked) setConfig({ ...config, projectsRoot: picked });
+                  }}
+                >
+                  Browse…
+                </button>
+              </div>
+              {!config.projectsRoot && env?.projectsRootSuggested && (
+                <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-secondary)' }}>
+                  Suggested (folder that holds OmniTool): <code>{env.projectsRootSuggested}</code>{' '}
+                  <button className="mini-btn" onClick={() => setConfig({ ...config, projectsRoot: env.projectsRootSuggested! })}>
+                    Use
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="y2k-card">
+              <div className="y2k-card-header">
+                <h3>OmniTool &amp; Global Skills (one link per skill in ~/.claude/skills &amp; ~/.agents/skills)</h3>
+                <button
+                  className="mini-btn"
+                  onClick={() => {
+                    const dir = config.globalSkillsDir || env?.globalSkillsSuggested || '';
+                    if (dir) window.omniTool.openPathInExplorer(dir);
+                  }}
+                  title="Open the shared global skills folder in Explorer"
+                >
+                  Open Folder ↗
+                </button>
+              </div>
+              <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginBottom: 8, lineHeight: 1.6 }}>
+                Every skill folder (with a <code>SKILL.md</code>) in OmniTool's own <code>.claude/skills</code> and in the
+                global folder gets its own link in Claude's and Codex/Antigravity's skills folders, so every project's
+                chats see them. Your other skills there, Claude's <code>synced/</code> and{' '}
+                <code>.trash/</code> are never touched. Leave the field empty to use{' '}
+                <code>&lt;projects root&gt;\Global skills</code>.
+                {env && (
+                  <div style={{ fontFamily: 'Consolas, monospace' }}>
+                    Status: {env.globalSkillsLinked.skillCount || 0} skill(s) (OmniTool + global; global folder:{' '}
+                    {env.globalSkillsSuggested || 'not set'}) — Claude{' '}
+                    {env.globalSkillsLinked.claudeLinked ? '✓' : '✗'}, Codex/Antigravity{' '}
+                    {env.globalSkillsLinked.agentsLinked ? '✓' : '✗'}
+                    {env.globalSkillsLinked.issues ? ` — ${env.globalSkillsLinked.issues} to check` : ''}
+                  </div>
+                )}
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  className="form-input"
+                  placeholder={
+                    config.projectsRoot ? joinPath(config.projectsRoot, 'Global skills') : env?.globalSkillsSuggested || ''
+                  }
                   value={config.globalSkillsDir}
                   onChange={(e) => setConfig({ ...config, globalSkillsDir: e.target.value })}
                 />
@@ -1494,24 +2131,51 @@ export default function App() {
                 >
                   Browse…
                 </button>
-                <button
-                  className="gel-btn gel-claude"
-                  onClick={async () => {
-                    const res = await window.omniTool.linkGlobalSkills(config.globalSkillsDir);
-                    const msg = res.details.join(' | ');
-                    setSkillsFeedback(msg);
-                    setStatusBanner(msg);
-                    const refreshed = await window.omniTool.discoverEnvironment();
-                    setEnv(refreshed);
-                  }}
-                >
+                <button className="gel-btn gel-claude" onClick={() => void handleLinkGlobalSkills(false)}>
                   Save &amp; Link Skills
                 </button>
               </div>
-              {skillsFeedback && (
-                <div style={{ marginTop: 8, fontSize: 11, fontFamily: 'Consolas, monospace', color: 'var(--accent-cyan)' }}>
-                  {skillsFeedback}
-                </div>
+              {skillsReport && (
+                <>
+                  <div className="skills-result-list">
+                    {skillsReport.details.map((d, k) => (
+                      <div key={`d-${k}`}>{d}</div>
+                    ))}
+                    {(
+                      [
+                        ['omnitool', 'OmniTool skills', skillsReport.omnitoolSkillNames, skillsReport.omnitoolSkillsDir],
+                        ['global', 'Global skills', skillsReport.skillNames, skillsReport.globalDir]
+                      ] as const
+                    ).map(([group, label, names, dir]) => (
+                      <div key={group} style={{ marginTop: 6 }}>
+                        <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+                          {label} ({names.length}){dir ? ` — ${dir}` : ' — not found'}
+                        </div>
+                        {names.length > 0 && <div>{names.join(', ')}</div>}
+                        {skillsReport.items
+                          .filter((it) => it.group === group && it.status !== 'ok')
+                          .map((it, k) => (
+                            <div key={`${group}-${k}`} className={SKILL_STATUS_CLASS[it.status] || ''}>
+                              [{it.location === 'claude' ? 'Claude' : 'Codex/Agy'}] {it.skill}: {it.status} — {it.detail}
+                            </div>
+                          ))}
+                      </div>
+                    ))}
+                    {skillsReport.items.length > 0 && skillsReport.items.every((it) => it.status === 'ok') && (
+                      <div className="st-ok">All links already correct.</div>
+                    )}
+                  </div>
+                  {skillsReport.conflicts > 0 && (
+                    <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5 }}>
+                      <span style={{ color: 'var(--accent-claude)' }}>
+                        {skillsReport.conflicts} same-named link(s) point to another folder.
+                      </span>
+                      <button className="mini-btn" onClick={() => void handleLinkGlobalSkills(true)}>
+                        Repoint them to the global folder
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
@@ -1538,6 +2202,7 @@ export default function App() {
                     >
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         <b>{p.name}</b> — {p.rootPath}
+                        {p.workDir && !samePathLoose(p.workDir, p.rootPath) ? ` (work: ${p.workDir})` : ''}
                       </span>
                       <button
                         className="icon-mini-btn danger"
@@ -1559,7 +2224,9 @@ export default function App() {
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 170, overflowY: 'auto' }}>
                   {env!.candidateProjectPaths.map((p) => {
-                    const already = config.projects.some(x => x.rootPath.toLowerCase() === p.toLowerCase());
+                    const already = config.projects.some(
+                      (x) => samePathLoose(x.rootPath, p) || samePathLoose(projectWorkDir(x), p)
+                    );
                     return (
                       <div
                         key={p}
@@ -1612,6 +2279,30 @@ export default function App() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function WikiBuildOutput({
+  build,
+  onClose
+}: {
+  build: { ok?: boolean; output: string };
+  onClose: () => void;
+}) {
+  return (
+    <div style={{ marginBottom: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5 }}>
+        <strong style={{ color: build.ok ? 'var(--accent-codex)' : '#ff5c77' }}>
+          {build.ok ? 'Wiki build finished' : 'Wiki build failed'}
+        </strong>
+        <button className="mini-btn" onClick={onClose}>
+          Hide output
+        </button>
+      </div>
+      <pre className="skills-result-list" style={{ whiteSpace: 'pre-wrap', maxHeight: 160 }}>
+        {build.output || '(no output)'}
+      </pre>
     </div>
   );
 }

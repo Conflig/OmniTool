@@ -6,27 +6,69 @@ import { DatabaseSync } from 'node:sqlite';
 import { app } from 'electron';
 import type { DiscoveredEnvironment } from '../shared/types';
 import type { UserConfigOverrides } from './typesInternal';
+import { defaultGlobalSkillsDir, findOmniToolRepoRoot, normalizeFsPath, stripExtendedWinPrefix } from './projectPaths';
+import { linkGlobalSkills, summarizeGlobalSkillsStatus } from './globalSkills';
 
-export function stripExtendedWinPrefix(p: string): string {
-  let cleaned = (p || '').trim();
-  if (cleaned.startsWith('\\\\?\\UNC\\')) {
-    cleaned = '\\\\' + cleaned.slice(8);
-  } else if (cleaned.startsWith('\\\\?\\')) {
-    cleaned = cleaned.slice(4);
+export { stripExtendedWinPrefix, normalizeFsPath, pathsMatchProject, pathsMatchAnyRoot } from './projectPaths';
+
+/**
+ * Suggested projects root = parent folder of the OmniTool repo.
+ * Dev: app path is the repo root. Packaged: walk up from the exe / portable exe folder until a
+ * package.json named "omnitool" is found (dist/win-unpacked lives inside the repo). Null = ask the user.
+ */
+export function resolveOmniToolRepoRoot(): string | null {
+  const starts: Array<string | undefined> = app.isPackaged
+    ? [process.env.PORTABLE_EXECUTABLE_DIR, path.dirname(process.execPath)]
+    : [app.getAppPath(), process.cwd()];
+  return findOmniToolRepoRoot(starts);
+}
+
+export function suggestProjectsRoot(): string | null {
+  const repoRoot = resolveOmniToolRepoRoot();
+  return repoRoot ? path.dirname(repoRoot) : null;
+}
+
+/** OmniTool-owned skills (<repo>/.claude/skills). Null when OmniTool is not running from its repo. */
+export function resolveOmniToolSkillsDir(): string | null {
+  const repoRoot = resolveOmniToolRepoRoot();
+  if (!repoRoot) return null;
+  const dir = path.join(repoRoot, '.claude', 'skills');
+  return fs.existsSync(dir) ? dir : null;
+}
+
+/** <repo>/.claude/skills/workspace-wiki (wiki builder + config template), when present. */
+export function resolveWorkspaceWikiSkillDir(): string | null {
+  const skills = resolveOmniToolSkillsDir();
+  if (!skills) return null;
+  const dir = path.join(skills, 'workspace-wiki');
+  return fs.existsSync(dir) ? dir : null;
+}
+
+/** First usable python on PATH (where.exe / which). Skips the Microsoft Store stub. */
+export function findPython(): string | null {
+  const isWin = process.platform === 'win32';
+  for (const name of isWin ? ['python', 'python3', 'py'] : ['python3', 'python']) {
+    try {
+      const out = execFileSync(isWin ? 'where.exe' : 'which', [name], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      const hit = out
+        .split(/\r?\n/)
+        .map((x) => x.trim())
+        .filter(Boolean)
+        .find((x) => fs.existsSync(x) && !/\\WindowsApps\\python3?\.exe$/i.test(x));
+      if (hit) return hit;
+    } catch {}
   }
-  return cleaned;
+  return null;
 }
 
-export function normalizeFsPath(p: string): string {
-  const resolved = path.resolve(stripExtendedWinPrefix(p));
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+export function resolveClaudeHome(claudeDir?: string | null): string {
+  return claudeDir || process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 }
 
-export function pathsMatchProject(candidateCwd: string | null | undefined, projectRoot: string | null | undefined): boolean {
-  if (!candidateCwd || !projectRoot) return false;
-  const normCandidate = normalizeFsPath(candidateCwd);
-  const normRoot = normalizeFsPath(projectRoot);
-  return normCandidate === normRoot || normCandidate.startsWith(normRoot + path.sep);
+export function resolveGlobalSkillsDir(globalSkillsDir: string | null | undefined, projectsRoot: string | null | undefined): string {
+  const explicit = (globalSkillsDir || '').trim();
+  if (explicit) return explicit;
+  return defaultGlobalSkillsDir(projectsRoot) || '';
 }
 
 export function findExecutable(name: string, override?: string | null, extraDirs: string[] = []): string | null {
@@ -117,16 +159,6 @@ export function findAntigravityDesktopExe(): string | null {
   return null;
 }
 
-function getLinkTarget(targetPath: string): string | null {
-  try {
-    const stat = fs.lstatSync(targetPath);
-    if (!stat.isSymbolicLink()) return null;
-    return fs.realpathSync(targetPath);
-  } catch {
-    return null;
-  }
-}
-
 function collectCandidateProjects(claudeHome: string, codexStateDb: string | null, agyDataDir: string): string[] {
   const seen = new Map<string, string>();
   const addPath = (raw: unknown) => {
@@ -195,7 +227,7 @@ export async function discoverEnvironment(
   const localAppData = process.env.LOCALAPPDATA || '';
   const roamingAppData = process.env.APPDATA || '';
 
-  const claudeHome = overrides.claudeDir || process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
+  const claudeHome = resolveClaudeHome(overrides.claudeDir);
   const codexHome = overrides.codexDir || process.env.CODEX_HOME || path.join(home, '.codex');
   const geminiBase = process.env.GEMINI_DIR || path.join(home, '.gemini');
   const agyDataDir = overrides.agyDir || path.join(geminiBase, 'antigravity-cli');
@@ -222,15 +254,31 @@ export async function discoverEnvironment(
   const stateDb = findLatestVersionedSqlite(codexHome, 'state');
   const historyDb = findLatestVersionedSqlite(codexHome, 'thread_history');
 
+  const projectsRootSuggested = suggestProjectsRoot();
+  const globalDir = resolveGlobalSkillsDir(overrides.globalSkillsDir, overrides.projectsRoot || projectsRootSuggested);
+  // Check-only pass (dryRun): reports per-skill link status without touching anything.
+  const skillsCheck = summarizeGlobalSkillsStatus(
+    linkGlobalSkills({
+      globalDir,
+      claudeSkillsDir: path.join(claudeHome, 'skills'),
+      agentsSkillsDir: path.join(home, '.agents', 'skills'),
+      omnitoolSkillsDir: resolveOmniToolSkillsDir(),
+      dryRun: true
+    })
+  );
+
   return {
     platform: process.platform,
     hubConfigPath,
-    globalSkillsSuggested: path.join(home, 'ai-global', 'skills'),
+    projectsRootSuggested,
+    globalSkillsSuggested: globalDir,
     globalSkillsLinked: {
-      claudeLinked: Boolean(getLinkTarget(path.join(claudeHome, 'skills'))),
-      agentsLinked: Boolean(getLinkTarget(path.join(home, '.agents', 'skills'))),
-      claudeTarget: getLinkTarget(path.join(claudeHome, 'skills')),
-      agentsTarget: getLinkTarget(path.join(home, '.agents', 'skills'))
+      claudeLinked: skillsCheck.claudeLinked,
+      agentsLinked: skillsCheck.agentsLinked,
+      claudeTarget: globalDir || null,
+      agentsTarget: globalDir || null,
+      skillCount: skillsCheck.skillCount,
+      issues: skillsCheck.issues
     },
     claude: {
       binary: claudeBinary,
