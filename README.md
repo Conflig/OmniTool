@@ -4,7 +4,7 @@
 
 Instead of scraping terminal PTY output or embedding broken webviews, OmniTool docks your **actual signed-in desktop apps** right into its split view while keeping project context, documentation, skills, notifications, and live telemetry unified in one place:
 
-- **Pick one project at the top** and switch projects in one click—filtering chats, active workers, the Wiki, `docs/Workspace Board.html`, `AGENTS.md`, and the 3D **Project Mind** to that project.
+- **Pick one project at the top** and switch projects in one click—filtering chats, active workers, the Wiki, `AGENTS.md`, and the 3D **Project Mind** to that project.
 - **Projects root:** all projects live in `<projectsRoot>/<Name>/`; **+ New / Add Project** creates a named folder there (with starter docs) or adds any existing folder.
 - **Project folder + work folder + linked folders:** a project can keep its docs/wiki in the projects root while chats start in a separate repo (`workDir`), with extra **📁** quick buttons for linked folders. Chats count as the project's when they run in either folder (**⚙ Project**).
 - **Wiki tab:** when `<project>/wiki/index.html` exists it is the first tab, served through the guarded `omnitool-file:` protocol (relative links work like on disk; only the project's folders are reachable), with Back/Forward/Home, **Open in browser**, live reload and **⟳ Rebuild wiki** (workspace-wiki skill).
@@ -13,11 +13,8 @@ Instead of scraping terminal PTY output or embedding broken webviews, OmniTool d
   - **Codex Desktop** (`ChatGPT.exe` via `codex://threads/new?path=<path>&mode=codex`, `codex://threads/<UUID>`, and `?view=review&diffFilter=last-turn`)
   - **Google Antigravity Desktop** (`Antigravity.exe` + automatic CLI project registration via `agy --new-project` + Windows UI Automation project & conversation selection)
   - All three real desktop windows dock pixel-flush inside OmniTool's right-hand split slot via Win32 owned-window positioning (`GWLP_HWNDPARENT` + DPI-aware `SetWindowPos` + DWM frame compensation) with one-click switching (`Claude` / `Codex` / `Antigravity`), `↻ Sync`, and `Pop Out ↗`.
-- **Visual Workspace Board (`docs/Workspace Board.html`)** (first tab when the project has no wiki):
-  - Live-matches your currently selected OmniTool theme without editing the HTML file on disk.
-  - Resolves local relative images (`.webp`, `.png`, `.jpg`, `.svg`, `.gif`, `.avif`) in memory so sandboxed iframes always display reference assets cleanly.
-  - Clicking any relative `<a href="...">` project link opens that file or folder directly on your PC.
-  - Auto-refreshes live within ~2 seconds whenever any agent edits `Workspace Board.html` or `AGENTS.md`.
+- **The Wiki tab replaced the Workspace Board tab** (v1.0.16): a project without a wiki shows how to make one. Each project can have an **icon** (⚙ Project) and can be taken off the list with **✕ Remove** beside the picker (click twice; files stay on disk). Codex's automatic "Guardian review" threads are kept out of the chat list.
+- **Unfinished work after a usage limit:** when a Claude or Codex chat stops because its 5-hour or weekly limit ran out, OmniTool writes a short note (asked / done / where it stopped / resume after) into `<project>/docs/unfinished/`, shows it on the Wiki tab with **Done ✓**, puts it at the top of the wiki main page, and removes it when the chat later finishes a turn. At 90% of a plan window with chats working it warns once (banner and toast). Agents can add their own summary to the note. See `docs/TELEMETRY_SPEC.md` section 5.
 - **Project Mind (`ProjectMindView.tsx`, `components/mind/`):**
   - One living map of every Claude, Codex and Antigravity chat working in the project at once: the project core (a lava lamp while agents think, a black hole sized by the plan used), one crystal per agent in its own colour with braided strands (helpers hang off their parent), the files each touches with their `+/−` line counts grouped by folder, its steps, and its readable thinking floating over what it works on, with the agent's name.
   - **Active only** by default: places fade out a minute after their last step and idle agents rest, then leave. **Show full mind** (remembered in settings) shows the last 8 hours.
@@ -118,7 +115,7 @@ plugin of github.com/Conflig/MIND. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NO
 
 ## Visual Themes Included
 
-Switch themes live from the top bar at any time (automatically restyles both the app chrome and `Workspace Board.html`):
+Switch themes live from the top bar at any time (restyles the app and the Wiki tab):
 - **Antigravity** *(Default)* — Pure monochrome obsidian & graphite (`#0b0b0c` / `#111113`), flat hover sidebar rows, color strictly on Claude/Codex/Antigravity tags
 - **Windows Vista** — Authentic Windows Vista Ultimate Aero Glass, Aurora wallpaper backdrop, Vista Orb, Start Menu sidebar, orange-stripe dialog cards, and animated Aurora Borealis **Project Mind**
 - **Y2K Chrome** — Brushed metallic aluminum deck, beveled vent-slit cards, electric cyan LCD telemetry strip

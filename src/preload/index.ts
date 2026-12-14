@@ -32,6 +32,7 @@ const omniToolApi = {
   openWikiLink: (href: string) => ipcRenderer.invoke('hub:wiki:openLink', href),
   rebuildWiki: (projectId: string) => ipcRenderer.invoke('hub:wiki:rebuild', projectId),
   openWikiInBrowser: (href: string) => ipcRenderer.invoke('hub:wiki:openInBrowser', href),
+  dismissUnfinishedNote: (payload: { projectId: string; fileName: string }) => ipcRenderer.invoke('hub:unfinished:done', payload),
   onWikiChanged: (cb: (ev: { projectId: string | null }) => void) => {
     const handler = (_e: unknown, ev: { projectId: string | null }) => cb(ev);
     ipcRenderer.on('hub:wiki:changed', handler);

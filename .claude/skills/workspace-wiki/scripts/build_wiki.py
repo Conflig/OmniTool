@@ -73,6 +73,12 @@ RESOURCES_DIR: Path | None = None
 RESOURCES_CAT = "resources"
 THUMBS_DEFAULT: Path | None = None
 TASK_FILES: list[Path] = []
+# Notices: Markdown notes (one per unfinished task, e.g. a chat that stopped on its usage limit)
+# shown as highlighted boxes at the top of the main page and built as normal pages too.
+NOTICES_DIR: Path | None = None
+NOTICES_TITLE = "Unfinished work"
+NOTICES_MOUNT = "unfinished"
+NOTICES_CAT = "_notices"
 
 
 def glob_regex(pattern: str) -> re.Pattern:
@@ -111,6 +117,7 @@ def configure(cfg: dict, base: Path) -> None:
     global ROOT, LINK_ROOTS, SITE_TITLE, SITE_SUBTITLE, DEFAULT_OUT, SOURCES, MOUNTS, FRIENDLY, ORDER
     global CATEGORIES, CAT_NAME, CAT_SLUG, CAT_BLURB, CAT_RULES, FALLBACK_CAT, INTRO_HTML, INTRO_NOTE
     global SHOW_SOURCE, FOOTER, RESOURCES_DIR, RESOURCES_CAT, THUMBS_DEFAULT, TASK_FILES
+    global NOTICES_DIR, NOTICES_TITLE, NOTICES_MOUNT
 
     def path(p: str) -> Path:
         q = Path(p)
@@ -132,13 +139,36 @@ def configure(cfg: dict, base: Path) -> None:
     if (res.get("dir") or res.get("tasks")) and res.get("category", "resources") not in [c["id"] for c in cats]:
         cats.append({"id": res.get("category", "resources"), "name": "Resources",
                      "blurb": "Every asset with its source files and where it lives."})
+    # Notices: config `notices: {dir, title}`; without the key, docs/unfinished is used when it
+    # exists; `notices: false` turns them off. A folder that does not exist adds nothing, so a
+    # wiki without notices is built exactly as before.
+    nt = cfg.get("notices", {})
+    NOTICES_DIR = None
+    if nt is not False:
+        nt = nt if isinstance(nt, dict) else {}
+        d = path(nt.get("dir", "docs/unfinished"))
+        if d.is_dir():
+            NOTICES_DIR = d
+            NOTICES_TITLE = nt.get("title", "Unfinished work")
+            cats.insert(0, {"id": NOTICES_CAT, "name": NOTICES_TITLE, "slug": slug_of(NOTICES_TITLE) or "notices",
+                            "blurb": "Work that stopped before it was finished, and what is left."})
+            # A notices folder outside every source still gets pages: mount it where it sits.
+            if not any(os.path.normcase(str(d)).startswith(os.path.normcase(str(r)).rstrip("\\/") + os.sep) or
+                       os.path.normcase(str(d)) == os.path.normcase(str(r)) for r, _, _ in SOURCES):
+                try:
+                    rel = Path(os.path.relpath(d, base)).as_posix()
+                    NOTICES_MOUNT = rel if not rel.startswith("..") else "unfinished"
+                except ValueError:
+                    NOTICES_MOUNT = "unfinished"
+                MOUNTS = sorted(MOUNTS + [(d, NOTICES_MOUNT)], key=lambda t: -len(str(t[0])))
     CATEGORIES = [(c["id"], c["name"]) for c in cats]
     CAT_NAME = dict(CATEGORIES)
     CAT_SLUG = {c["id"]: c.get("slug") or slug_of(c["name"]) or c["id"] for c in cats}
     CAT_BLURB = {c["id"]: c.get("blurb", "") for c in cats}
     CAT_RULES = [(c["id"], c.get("match", []), [(s["name"], s.get("match", [])) for s in c.get("sub", [])])
                  for c in cats]
-    FALLBACK_CAT = cfg.get("fallbackCategory") or (cats[0]["id"] if cats else "")
+    plain = [c for c in cats if c["id"] != NOTICES_CAT]
+    FALLBACK_CAT = cfg.get("fallbackCategory") or (plain[0]["id"] if plain else "")
     INTRO_HTML = cfg.get("intro", "")
     INTRO_NOTE = cfg.get("introNote", INTRO_NOTE)
     FOOTER = cfg.get("footer", FOOTER)
@@ -253,6 +283,9 @@ class Page:
         self.source_label = ""
         self.source_url = ""
         self.order = (1, 0, vpath)
+        self.notice = False   # a note in the notices folder
+        self.meta: dict[str, str] = {}   # its front matter
+        self.notice_src = ""  # its Markdown without front matter
 
 
 class Site:
@@ -977,6 +1010,82 @@ class Markdown:
 
 # ---------------------------------------------------------------- the generator
 
+# Notice boxes use the theme variables (OmniTool sends them), so every theme applies. The vendor
+# colours are variables too, with fallbacks for a plain browser.
+NOTICE_CSS = (".notices{margin:1em 0 1.2em}.notices>h2{font:700 17px sans-serif;margin:0 0 6px;border:0}"
+              ".notices .count{font-weight:400;color:var(--muted);font-size:13px}"
+              ".notice{border:1px solid var(--border);border-left:5px solid var(--accent);background:var(--task);"
+              "padding:8px 14px;margin:8px 0;border-radius:3px}"
+              ".notice .nhead{font-size:15px}.notice .nmeta{color:var(--muted);font-size:12.5px;margin:2px 0 4px}"
+              ".notice .nlabel{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}"
+              ".notice ul{margin:2px 0 0;padding-left:22px;font-size:14px}.notice li{margin:3px 0}"
+              ".notice .vdot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;"
+              "background:var(--muted)}"
+              ".notice.v-claude{border-left-color:var(--vendor-claude,#d97757)}.v-claude .vdot{background:var(--vendor-claude,#d97757)}"
+              ".notice.v-codex{border-left-color:var(--vendor-codex,#10a37f)}.v-codex .vdot{background:var(--vendor-codex,#10a37f)}"
+              ".notice.v-antigravity{border-left-color:var(--vendor-antigravity,#8b5cf6)}"
+              ".v-antigravity .vdot{background:var(--vendor-antigravity,#8b5cf6)}")
+NOTICE_PLACEHOLDER = "No summary from the agent yet"
+
+
+def split_front_matter(text: str) -> tuple[dict[str, str], str]:
+    """`---` key: value lines `---` at the very top: (fields, the rest). Values may be JSON strings."""
+    m = re.match(r"---\r?\n(.*?)\r?\n---\r?\n?", text, re.S)
+    if not m:
+        return {}, text
+    meta: dict[str, str] = {}
+    for line in m.group(1).splitlines():
+        kv = re.match(r"([A-Za-z][\w-]*):\s*(.*)$", line)
+        if not kv:
+            continue
+        v = kv.group(2).strip()
+        if v.startswith('"'):
+            try:
+                v = json.loads(v)
+            except ValueError:
+                v = v.strip('"')
+        meta[kv.group(1)] = str(v)
+    return meta, text[m.end():]
+
+
+def local_time(iso: str) -> str:
+    try:
+        t = datetime.datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone()
+    except ValueError:
+        return esc(iso)
+    return esc(t.strftime("%a %d %b %Y, %H:%M"))
+
+
+def notice_bullets(src: str, limit: int = 4) -> tuple[str, list[str]]:
+    """The few bullets a notice box shows: the agent's own summary when it wrote one, else what
+    the chat was asked and what it did (OmniTool's note), else the note's first bullets."""
+    sections: dict[str, list[str]] = {}
+    cur = ""
+    for line in src.splitlines():
+        h = re.match(r"#{2,6}\s+(.+?)\s*#*\s*$", line)
+        if h:
+            cur = h.group(1).strip().lower()
+            continue
+        b = re.match(r"\s{0,3}(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.+)$", line)
+        if b:
+            sections.setdefault(cur, []).append(b.group(1).strip())
+    agent = [b for b in sections.get("agent summary", []) if NOTICE_PLACEHOLDER not in b]
+    if agent:
+        return "Agent's summary", agent[:limit]
+    asked, done = sections.get("what it was asked", []), sections.get("what was done", [])
+    if asked or done:
+        return "Asked and done", (asked[:1] + done)[:limit]
+    first = [b for k in sections for b in sections[k]]
+    return "Summary", first[:limit]
+
+
+def simple_inline(text: str) -> str:
+    """Escaped text with `code` and **bold** (the bullets are shown away from their page, so no links)."""
+    out = esc(text)
+    out = re.sub(r"`([^`]+)`", r"<code>\1</code>", out)
+    return re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", out)
+
+
 def asset(name: str) -> bytes:
     return (ASSETS_DIR / name).read_bytes()
 
@@ -1006,7 +1115,18 @@ class Builder:
             for p in sorted(found):
                 rel = p.relative_to(folder).as_posix()
                 site.add_page(Page((virt + "/" + rel) if virt else rel, p))
+        if NOTICES_DIR is not None:
+            for p in sorted(NOTICES_DIR.glob("*.md")):
+                v = site.real_index.get(os.path.normcase(os.path.normpath(str(p))))
+                if v is None:
+                    v = site.real_to_vpath(p) or f"{NOTICES_MOUNT}/{p.name}"
+                    site.add_page(Page(v, p))
+                site.pages[v].notice = True
         for v, page in site.pages.items():
+            if page.notice:
+                page.cat, page.sub = NOTICES_CAT, ""
+                page.order = (1, 0, v.lower())
+                continue
             cat = category_of(v)
             if cat is None:
                 self.unplaced.append(v)
@@ -1018,6 +1138,11 @@ class Builder:
     def render_pages(self) -> None:
         for v, page in self.site.pages.items():
             data = page.real.read_bytes().decode("utf-8-sig", errors="replace")
+            if page.notice:
+                page.meta, data = split_front_matter(data)
+                # The agent-summary markers are HTML comments for the agents; the page does not show them.
+                data = re.sub(r"^[ \t]*<!--\s*/?agent-summary\s*-->[ \t]*\r?\n?", "", data, flags=re.M)
+                page.notice_src = data
             md = Markdown(self.site, page)
             page.body = md.render(data)
             page.ids = md.ids
@@ -1354,13 +1479,46 @@ class Builder:
         return (f'<section class="box"><h2>{title}</h2><p class="blurb">{esc(CAT_BLURB[key])}</p>'
                 f'<ul>{"".join(lis)}</ul></section>')
 
+    def notices_html(self, from_out: str) -> str:
+        """Highlighted boxes for the notices, newest stop first. Empty when there are none."""
+        pages = self.cat_pages(NOTICES_CAT) if NOTICES_DIR is not None else []
+        if not pages:
+            return ""
+        pages = sorted(pages, key=lambda p: (p.meta.get("stopped") or "", p.vpath), reverse=True)
+        boxes = []
+        for p in pages:
+            m = p.meta
+            vendor = m.get("vendor") or (re.match(r"(claude|codex|antigravity)-", Path(p.vpath).name, re.I) or [None, ""])[1].lower()
+            who = {"claude": "Claude", "codex": "Codex", "antigravity": "Antigravity"}.get(vendor, "Agent")
+            when = []
+            if m.get("stopped"):
+                when.append(f"stopped {local_time(m['stopped'])}")
+            else:
+                when.append(f"note changed {datetime.date.fromtimestamp(p.mtime).isoformat()}")
+            if m.get("reason"):
+                when.append(f"on its {esc(m['reason'])}")
+            if m.get("resets"):
+                when.append(f"resets {local_time(m['resets'])}")
+            label, bullets = notice_bullets(p.notice_src)
+            items = "".join(f"<li>{simple_inline(b)}</li>" for b in bullets)
+            head = f'<span class="vdot"></span><b>{esc(who)}</b> &middot; <a href="{rel_url(from_out, p.out)}">{esc(m.get("chat") or p.title)}</a>'
+            boxes.append(f'<div class="notice v-{attr(vendor or "agent")}"><div class="nhead">{head}</div>'
+                         f'<div class="nmeta">{" &middot; ".join(when)}</div>'
+                         + (f'<div class="nlabel">{esc(label)}</div><ul>{items}</ul>' if items else "") + "</div>")
+        title = esc(NOTICES_TITLE)
+        return (f"<style>{NOTICE_CSS}</style>"
+                f'<section class="notices"><h2><a href="{rel_url(from_out, f"category/{CAT_SLUG[NOTICES_CAT]}.html")}">{title}</a> '
+                f'<span class="count">{len(pages)}</span></h2>{"".join(boxes)}</section>')
+
     def build_extra_pages(self) -> None:
         total = len(self.site.pages)
         intro = (
             f'<article><h1 class="title">{esc(SITE_TITLE)}</h1>'
             + (f'<p class="home-intro">{INTRO_HTML}</p>' if INTRO_HTML else "")
             + f'<p class="meta">{INTRO_NOTE.replace("{pages}", str(total))}</p>'
-            '<div class="grid">' + "".join(self.box(k, "index.html") for k, _ in CATEGORIES if self.cat_pages(k)) +
+            + self.notices_html("index.html") +
+            '<div class="grid">' + "".join(self.box(k, "index.html") for k, _ in CATEGORIES
+                                           if k != NOTICES_CAT and self.cat_pages(k)) +
             '</div></article>')
         self.files["index.html"] = self.wrap("index.html", "Main page", intro, None)
         for key, name in CATEGORIES:

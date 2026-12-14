@@ -62,6 +62,8 @@ export interface OmniToolBridge {
   openWikiLink: (href: string) => Promise<{ ok: boolean; message: string }>;
   rebuildWiki: (projectId: string) => Promise<{ ok: boolean; output: string; docs: ProjectDocsPayload | null }>;
   openWikiInBrowser: (href: string) => Promise<{ ok: boolean; message: string }>;
+  /** Removes one of OmniTool's own unfinished-work notes (Done ✓) and rebuilds the wiki. */
+  dismissUnfinishedNote: (payload: { projectId: string; fileName: string }) => Promise<{ ok: boolean; message: string; docs: ProjectDocsPayload | null }>;
   onWikiChanged: (cb: (ev: { projectId: string | null }) => void) => () => void;
   onStatus: (cb: (message: string) => void) => () => void;
   launchAgent: (req: LaunchRequest) => Promise<LaunchResult>;

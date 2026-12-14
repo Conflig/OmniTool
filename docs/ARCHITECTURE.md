@@ -19,7 +19,7 @@ Multi-agent developer wrappers usually fail when they embed CLI tools inside `no
 |  [Project Selector]  [+ Add Project]     [+ Claude ◫] [+ Codex ◫] [+ Agy ◫]       |
 |  [Live Fleet Strip: Active Models · Status Ticker · tok/s · TPM · Sparkline]      |
 +------------------------+----------------------------------------------------------+
-| Filtered Project Chats | Tabs: Wiki | Workspace Board | Project Mind | Quotas | AGENTS |
+| Filtered Project Chats | Tabs: Wiki | Project Mind | Quotas | AGENTS |
 | [+ Claude][+Codex][+Agy]                                                          |
 |                        |  +-------------------------+--------------------------+  |
 | - Click any chat row   |  | Workspace Board.html    | Native Desktop App Dock  |  |
@@ -50,6 +50,7 @@ Runs on Node.js 24 inside Electron 45.7:
 - **`agentLauncher.ts`**: Dispatches `claude://` and `codex://` deep links (always in the project's work folder), automatically registers brand-new projects in Antigravity via `agy --new-project` when absent, and coordinates docking + exact chat selection.
 - **`notificationManager.ts`**: Loads real multi-resolution `.ico` icons (`resources/icons/{idle,working,reply,asking}.ico`) and 16×16 overlay badges, updating the Windows taskbar icon color live, flashing the frame, and firing clickable Windows toast notifications on new replies or `waiting` prompts.
 - **`telemetry/mindFeed.ts`, `mindTrail.ts`, `mindVitals.ts`**: the Mind tab's data, served on `hub:mind:snapshot` / `hub:mind:vitals` only while the tab asks: every agent of the active project (and its helpers) with its steps read incrementally from its transcript, its plan windows and context fill, and the CPU/GPU/RAM dials. See `docs/TELEMETRY_SPEC.md` section 4.
+- **`usageNotes.ts`** + **`telemetry/usageStops.ts`** (no Electron imports): usage-limit stops of the active project's chats -> "unfinished work" notes in `<rootPath>/docs/unfinished/`, removal when the chat finishes, Done ✓ (`hub:unfinished:done`), the 90% early warning, and a wiki rebuild after each change (`rebuildProjectWiki`, one build per project at a time). See `docs/TELEMETRY_SPEC.md` section 5.
 - **`configMerge.ts`** (no Electron imports): `saveHubConfig` merges with the file on disk before writing, so projects added to `config.local.json` from outside while OmniTool runs are kept; projects removed in the app stay removed.
 - **`telemetry/telemetryEngine.ts`**: Polls lightweight read-only metadata every 2.2s (and `agy usage --json` every 90s), merges custom chat renames & hidden filters from `config.local.json`, and checks `Workspace Board.html` / `AGENTS.md` mtimes for live auto-refresh.
 

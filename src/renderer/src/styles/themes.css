@@ -2233,3 +2233,41 @@ button, select, input, textarea {
 .demo-banner { margin: 4px 8px 6px; font-size: 11.5px; color: var(--text-secondary); display: flex; gap: 6px; align-items: center; }
 .launch-unavailable, .launch-unavailable:hover { opacity: 0.4; filter: grayscale(1); cursor: not-allowed; }
 .setup-check-remote div { line-height: 1.6; }
+
+/* Armed "Remove project" button in the top bar (second click removes). */
+.deck-btn.danger {
+  color: #fff !important;
+  background: #c0392b !important;
+  border-color: #e74c3c !important;
+}
+
+/* OmniTool version next to the app title in the top bar. */
+.app-version {
+  margin-left: 8px;
+  font-size: 10.5px;
+  opacity: 0.65;
+  font-family: Consolas, monospace;
+}
+
+/* Unfinished work (usage-limit notes) strip on the Wiki tab, and the near-limit early warning. */
+.unfinished-strip, .usage-alerts { margin: 0 0 8px; display: flex; flex-direction: column; gap: 4px; }
+.unfinished-strip { border: 1px solid var(--accent-claude); border-radius: 8px; padding: 6px 10px; background: var(--bg-card, transparent); }
+.unfinished-head { display: flex; gap: 10px; align-items: baseline; font-size: 12px; }
+.unfinished-head span { color: var(--text-secondary); font-size: 11px; }
+.unfinished-row { display: flex; gap: 8px; align-items: center; font-size: 12px; min-width: 0; }
+.unfinished-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--text-secondary); }
+.unfinished-row.vendor-claude .unfinished-dot { background: var(--accent-claude); }
+.unfinished-row.vendor-codex .unfinished-dot { background: var(--accent-codex); }
+.unfinished-row.vendor-antigravity .unfinished-dot { background: var(--accent-agy); }
+.unfinished-vendor { font-weight: 600; flex: none; }
+.unfinished-title {
+  background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 40%; text-align: left;
+}
+.unfinished-meta { color: var(--text-secondary); font-size: 11px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.usage-alert {
+  display: flex; gap: 8px; align-items: center; justify-content: space-between; font-size: 12px;
+  border: 1px solid var(--accent-claude); border-left-width: 4px; border-radius: 6px; padding: 4px 8px;
+}
+.usage-alert.vendor-codex { border-color: var(--accent-codex); }
+.usage-alert.vendor-antigravity { border-color: var(--accent-agy); }

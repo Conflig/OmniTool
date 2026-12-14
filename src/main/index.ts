@@ -3,7 +3,8 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron';
-import type { EmbedBoundsPayload, HandoffRequest, HubConfig, LaunchRequest, ProjectItem, VendorId } from '../shared/types';
+import type { EmbedBoundsPayload, HandoffRequest, HubConfig, LaunchRequest, ProjectItem, TelemetrySnapshot, VendorId } from '../shared/types';
+import { listNotes, notesDir, removeOwnNote, stopKey, UsageNotesWatch, usageAlerts } from './usageNotes';
 import {
   createSessionHandoffFile,
   linkSharedGlobalSkills,
@@ -121,6 +122,90 @@ async function openWikiLink(href: string): Promise<{ ok: boolean; message: strin
   return { ok: false, message: `Unsupported link: ${clean}` };
 }
 
+/** Runs the workspace-wiki builder once for this project's wiki.config.json. */
+function runWikiBuild(proj: ProjectItem): Promise<{ ok: boolean; output: string }> {
+  const cfgPath = resolveWikiConfigPath(proj);
+  if (!cfgPath) return Promise.resolve({ ok: false, output: `No wiki.config.json in ${proj.rootPath}` });
+  const skillDir = resolveWorkspaceWikiSkillDir();
+  const script = skillDir ? path.join(skillDir, 'scripts', 'build_wiki.py') : '';
+  if (!script || !fs.existsSync(script)) {
+    return Promise.resolve({ ok: false, output: 'The workspace-wiki skill (scripts/build_wiki.py) was not found in the OmniTool repo.' });
+  }
+  const python = findPython();
+  if (!python) return Promise.resolve({ ok: false, output: 'Python was not found on PATH (where.exe python).' });
+  const args = /(^|[\\/])py(\.exe)?$/i.test(python) ? ['-3', script, '--config', cfgPath] : [script, '--config', cfgPath];
+  return new Promise<{ ok: boolean; output: string }>((resolve) => {
+    execFile(
+      python,
+      args,
+      { cwd: proj.rootPath, timeout: 5 * 60_000, windowsHide: true, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } },
+      (err, stdout, stderr) => {
+        const out = [`> ${python} ${args.join(' ')}`, String(stdout || '').trim(), String(stderr || '').trim()]
+          .filter(Boolean)
+          .join('\n');
+        resolve({ ok: !err, output: err ? `${out}\n\n${err.message}` : out });
+      }
+    );
+  });
+}
+
+// One wiki build per project at a time. A request while one runs is folded into a single
+// follow-up build, so a burst of note changes never stacks builders.
+const wikiBuilds = new Map<string, { running: Promise<{ ok: boolean; output: string }>; again: Promise<{ ok: boolean; output: string }> | null }>();
+function rebuildProjectWiki(proj: ProjectItem): Promise<{ ok: boolean; output: string }> {
+  const busy = wikiBuilds.get(proj.id);
+  if (busy) {
+    if (!busy.again) busy.again = busy.running.then(() => runWikiBuild(proj));
+    return busy.again;
+  }
+  const entry: { running: Promise<{ ok: boolean; output: string }>; again: Promise<{ ok: boolean; output: string }> | null } = { running: runWikiBuild(proj), again: null };
+  wikiBuilds.set(proj.id, entry);
+  const settle = async () => {
+    await entry.running;
+    if (entry.again) await entry.again;
+    wikiBuilds.delete(proj.id);
+  };
+  void settle();
+  return entry.running;
+}
+
+function rememberDismissedStops(keys: string[]): void {
+  if (!keys.length) return;
+  const list = [...(currentConfig.dismissedUsageStops || []), ...keys.filter((k) => !(currentConfig.dismissedUsageStops || []).includes(k))];
+  currentConfig.dismissedUsageStops = list.slice(-200);
+  try {
+    currentConfigPath = saveHubConfig(currentConfig);
+  } catch {}
+}
+
+// Usage-limit stops: write/remove the project's "unfinished work" notes, warn near the limit.
+const usageWatch = new UsageNotesWatch();
+let lastUsageCheck = 0;
+function checkUsageStops(snap: TelemetrySnapshot): void {
+  // The transcripts are only stat()ed per poll; still, every ~6 s is plenty for a stop.
+  const now = Date.now();
+  if (now - lastUsageCheck < 6000) return;
+  lastUsageCheck = now;
+  const proj = getActiveProject();
+  let res;
+  try {
+    res = usageWatch.tick(snap, proj, new Set(currentConfig.dismissedUsageStops || []), now);
+  } catch (err) {
+    console.warn('[usage notes]', err);
+    return;
+  }
+  for (const line of res.log) console.log('[usage notes]', line);
+  rememberDismissedStops(res.newDismissals);
+  for (const alert of res.freshAlerts) notificationManager?.showPlainToast(alert.text, 'Ask the working chats to write their few-point summary now (done / left / next step).');
+  if (res.changed && proj) {
+    const send = () => {
+      if (mainWindow && !mainWindow.isDestroyed() && getActiveProject()?.id === proj.id) mainWindow.webContents.send('hub:docs:updated', readProjectDocs(proj));
+    };
+    send();
+    if (resolveWikiConfigPath(proj)) void rebuildProjectWiki(proj).then(send);
+  }
+}
+
 function isAppUrl(url: string): boolean {
   const devUrl = process.env.ELECTRON_RENDERER_URL;
   if (devUrl && url.startsWith(devUrl)) return true;
@@ -204,6 +289,8 @@ async function createWindow(): Promise<void> {
     const snap = telemetryEngine.collectSnapshot(currentConfig);
     const notifRes = notificationManager?.processSnapshot(snap, currentConfig);
     snap.unreadSessionKeys = notifRes?.unreadKeys || [];
+    checkUsageStops(snap);
+    snap.usageAlerts = snap.isDemoData ? [] : usageAlerts(snap);
     mainWindow.webContents.send('hub:telemetry:push', snap);
 
     // Live auto-refresh Workspace Board.html / AGENTS.md whenever an agent edits them on disk
@@ -217,7 +304,13 @@ async function createWindow(): Promise<void> {
       try { if (fs.existsSync(boardFile)) m1 = fs.statSync(boardFile).mtimeMs; } catch {}
       try { if (fs.existsSync(agentsFile)) m2 = fs.statSync(agentsFile).mtimeMs; } catch {}
       // Wiki appearing/disappearing also refreshes docs so the Wiki tab shows up without a restart.
-      const sig = `${activeProj.id}:${m1}:${agentsFile}:${m2}:${resolveWikiIndexPath(activeProj) ? 1 : 0}:${resolveWikiConfigPath(activeProj) ? 1 : 0}`;
+      // Unfinished-work notes an agent adds, edits or deletes also refresh the Wiki tab's notice strip.
+      let notesSig = '';
+      try {
+        const dir = notesDir(activeProj.rootPath);
+        if (fs.existsSync(dir)) notesSig = fs.readdirSync(dir).filter((n) => /\.md$/i.test(n)).map((n) => `${n}@${fs.statSync(path.join(dir, n)).mtimeMs}`).join('|');
+      } catch {}
+      const sig = `${activeProj.id}:${m1}:${agentsFile}:${m2}:${resolveWikiIndexPath(activeProj) ? 1 : 0}:${resolveWikiConfigPath(activeProj) ? 1 : 0}:${notesSig}`;
       if (lastBoardMtimeKey && sig !== lastBoardMtimeKey) {
         mainWindow.webContents.send('hub:docs:updated', readProjectDocs(activeProj));
       }
@@ -282,7 +375,8 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('hub:config:save', async (_e, nextConfig: HubConfig) => {
-    currentConfig = normalizeHubConfig(nextConfig);
+    // The main process owns the dismissed usage stops; the renderer's copy may be older.
+    currentConfig = normalizeHubConfig({ ...nextConfig, dismissedUsageStops: currentConfig?.dismissedUsageStops });
     isFirstRunFlag = false;
     currentConfigPath = saveHubConfig(currentConfig);
     // The save may have kept projects added to the file from outside (configMerge.ts).
@@ -513,30 +607,31 @@ function registerIpcHandlers(): void {
   ipcMain.handle('hub:wiki:rebuild', async (_e, projectId: string) => {
     const proj = currentConfig.projects.find((p) => p.id === projectId);
     if (!proj) return { ok: false, output: 'Project not found', docs: null };
-    const cfgPath = resolveWikiConfigPath(proj);
-    if (!cfgPath) return { ok: false, output: `No wiki.config.json in ${proj.rootPath}`, docs: readProjectDocs(proj) };
-    const skillDir = resolveWorkspaceWikiSkillDir();
-    const script = skillDir ? path.join(skillDir, 'scripts', 'build_wiki.py') : '';
-    if (!script || !fs.existsSync(script)) {
-      return { ok: false, output: 'The workspace-wiki skill (scripts/build_wiki.py) was not found in the OmniTool repo.', docs: readProjectDocs(proj) };
-    }
-    const python = findPython();
-    if (!python) return { ok: false, output: 'Python was not found on PATH (where.exe python).', docs: readProjectDocs(proj) };
-    const args = /(^|[\\/])py(\.exe)?$/i.test(python) ? ['-3', script, '--config', cfgPath] : [script, '--config', cfgPath];
-    const result = await new Promise<{ ok: boolean; output: string }>((resolve) => {
-      execFile(
-        python,
-        args,
-        { cwd: proj.rootPath, timeout: 5 * 60_000, windowsHide: true, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } },
-        (err, stdout, stderr) => {
-          const out = [`> ${python} ${args.join(' ')}`, String(stdout || '').trim(), String(stderr || '').trim()]
-            .filter(Boolean)
-            .join('\n');
-          resolve({ ok: !err, output: err ? `${out}\n\n${err.message}` : out });
-        }
-      );
-    });
+    const result = await rebuildProjectWiki(proj);
     return { ...result, docs: readProjectDocs(proj) };
+  });
+
+  // "Done ✓" on an unfinished-work note: removes OmniTool's own note (never another file), remembers
+  // the stop so the note is not written again, and rebuilds the wiki when the project has one.
+  ipcMain.handle('hub:unfinished:done', async (_e, payload: { projectId: string; fileName: string }) => {
+    const proj = currentConfig.projects.find((p) => p.id === payload?.projectId);
+    if (!proj) return { ok: false, message: 'Project not found', docs: null };
+    const note = listNotes(proj.rootPath).find((n) => n.fileName === payload.fileName);
+    if (!note) return { ok: false, message: 'That note is already gone.', docs: readProjectDocs(proj) };
+    if (!note.ownedByOmniTool) {
+      return { ok: false, message: `${note.fileName} was written by an agent, so OmniTool leaves it alone. Ask the agent (or delete it yourself) when the work is done.`, docs: readProjectDocs(proj) };
+    }
+    const stoppedAt = Date.parse(note.stoppedAt || '');
+    if (!removeOwnNote(proj.rootPath, note.fileName, note.sessionId || undefined)) {
+      return { ok: false, message: `Could not remove ${note.fileName}.`, docs: readProjectDocs(proj) };
+    }
+    if (note.vendor && note.sessionId && Number.isFinite(stoppedAt)) rememberDismissedStops([stopKey(note.vendor, note.sessionId, stoppedAt)]);
+    const built = resolveWikiConfigPath(proj) ? await rebuildProjectWiki(proj) : null;
+    return {
+      ok: true,
+      message: `Removed ${note.fileName}${built ? (built.ok ? ' and rebuilt the wiki.' : ' (the wiki rebuild failed).') : '.'}`,
+      docs: readProjectDocs(proj)
+    };
   });
 
   ipcMain.handle('hub:wiki:openLink', async (_e, href: string) => openWikiLink(href));

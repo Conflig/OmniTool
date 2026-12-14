@@ -15,6 +15,7 @@ import {
 import { getProjectWorkDir, normalizeFsPath, pathToOmniFileUrl } from './projectPaths';
 import { linkGlobalSkills } from './globalSkills';
 import { mergeProjectsFromDisk, newProjectMergeState, type ProjectMergeState } from './configMerge';
+import { listNotes, NOTES_DIR_PARTS } from './usageNotes';
 
 // What the app knew at its last load or save, so a save keeps projects added to the file from
 // outside and still lets a project removed in the app stay removed (configMerge.ts).
@@ -612,7 +613,16 @@ export function readProjectDocs(project: ProjectItem): ProjectDocsPayload {
     ),
     // Agents load project skills from where the chat starts, so inspect the work folder.
     projectSkills: inspectProjectSkills(workDir),
-    extraFiles: extraFiles.sort((a, b) => b.updatedAt - a.updatedAt)
+    extraFiles: extraFiles.sort((a, b) => b.updatedAt - a.updatedAt),
+    unfinishedNotes: listNotes(project.rootPath).map((note) => {
+      // The wiki builds docs/unfinished/<name>.md as wiki/docs/unfinished/<name>.html (or under the
+      // "unfinished" mount when the folder is outside every source of the config).
+      const stem = note.fileName.replace(/\.md$/i, '.html');
+      const page = [path.join(project.rootPath, 'wiki', ...NOTES_DIR_PARTS, stem), path.join(project.rootPath, 'wiki', 'unfinished', stem)].find(
+        (p) => wikiIndexPath && fs.existsSync(p)
+      );
+      return { ...note, wikiUrl: page ? pathToOmniFileUrl(page) : null };
+    })
   };
 }
 

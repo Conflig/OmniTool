@@ -26,6 +26,8 @@ export interface ProjectItem {
   workDir?: string;
   /** Extra folders shown as quick "open in Explorer" buttons and allowed for wiki links. */
   linkedFolders?: LinkedFolder[];
+  /** Icon shown before the project name in the picker: one emoji (or a few characters). */
+  icon?: string;
 }
 
 export interface HubConfig {
@@ -46,6 +48,43 @@ export interface HubConfig {
   launchAgentsOnStart?: boolean;
   /** Mind view display settings (remembered between runs). */
   mind?: MindSettings;
+  /**
+   * Usage-limit stops whose "unfinished work" note was dismissed (Done button, or the note was
+   * deleted by hand): `<vendor>:<sessionId>:<stoppedAt ms>`. Such a stop never gets a note again.
+   */
+  dismissedUsageStops?: string[];
+}
+
+/** One note in <rootPath>/docs/unfinished (see src/main/usageNotes.ts). */
+export interface UnfinishedNoteInfo {
+  fileName: string;
+  fullPath: string;
+  title: string;
+  vendor: VendorId | null;
+  sessionId: string | null;
+  /** ISO times from the note's front matter (null for a note an agent made without them). */
+  stoppedAt: string | null;
+  reason: string | null;
+  resetsAt: string | null;
+  /** Written by OmniTool (front matter `generator: omnitool-usage-note`): only these can be removed by OmniTool. */
+  ownedByOmniTool: boolean;
+  hasAgentSummary: boolean;
+  updatedAt: number;
+  /** omnitool-file: URL of the note's wiki page, when the wiki has it. */
+  wikiUrl?: string | null;
+}
+
+/** A plan window at 90% or more while chats on that plan are working. */
+export interface UsageAlert {
+  /** Once-per-window key: label + reset time. */
+  key: string;
+  vendor: VendorId;
+  window: 'five_hour' | 'weekly';
+  usedPercent: number;
+  workingChats: number;
+  resetsAt: string | null;
+  /** "Claude 5h limit at 92% — 2 chats working" */
+  text: string;
 }
 
 export interface MindSettings {
@@ -339,6 +378,8 @@ export interface TelemetrySnapshot {
   workers: ActiveWorkerDetail[];
   quotas: VendorQuotaState;
   unreadSessionKeys?: string[];
+  /** Plan windows at 90%+ while chats work (early warning before a usage-limit stop). */
+  usageAlerts?: UsageAlert[];
 }
 
 export interface ProjectSkillsStatus {
@@ -374,6 +415,8 @@ export interface ProjectDocsPayload {
   workspaceBoardHtml: string;
   projectSkills: ProjectSkillsStatus;
   extraFiles: Array<{ name: string; relativePath: string; updatedAt: number }>;
+  /** Notes in <rootPath>/docs/unfinished: chats that stopped on a usage limit (and agents' own notes). */
+  unfinishedNotes: UnfinishedNoteInfo[];
 }
 
 export interface HandoffRequest {

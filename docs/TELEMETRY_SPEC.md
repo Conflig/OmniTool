@@ -135,3 +135,33 @@ working agents; each crystal has its own context arc and dark disc.
 ### Computer dials (`mindVitals.ts`, `hub:mind:vitals`)
 Only while the dials are on: RAM from Node, CPU from one `typeperf "\Processor Information(_Total)\% Processor Utility"`
 run (Node's processor times as a fallback), GPU from one `nvidia-smi --query-gpu=...` run. No GPU reading = unknown.
+
+## 5. Usage-limit stops (`src/main/telemetry/usageStops.ts`, `src/main/usageNotes.ts`)
+
+When a chat stops because the plan's usage limit ran out, OmniTool writes an "unfinished work" note
+into the project folder (`<rootPath>/docs/unfinished/<vendor>-<last 8 characters of the session id>.md`).
+Only structured fields are read, never message text (transcripts also quote limit messages in docs and
+tool descriptions). Shapes verified on real transcripts on 2026-12-14:
+
+| Vendor | Stop record | Reason and reset | Normal turn end (removes the note) |
+|---|---|---|---|
+| Claude | `type:"assistant"`, `isApiErrorMessage:true`, `error:"rate_limit"` (with `apiError:"usage_limit_reached"`, `apiErrorStatus:429`, `message.model:"<synthetic>"`) | `apiErrorParams.rate_limit_info.rateLimitType`: `five_hour` = 5-hour, `seven_day*` = weekly, else unknown; `resetsAt` epoch seconds | a real assistant record with `message.stop_reason:"end_turn"` |
+| Codex | `event_msg` `task_complete` with `error.codex_error_info:"usage_limit_exceeded"` | the last `token_count.rate_limits` with windows (`limit_id:"codex"`; the `"premium"` one has null windows): the fuller window; `window_minutes` 300 = 5-hour, 10080 = weekly; its `resets_at` matches the "try again at" text | a later `task_complete` without `error` |
+| Antigravity | not detected: no record marks a main chat stopping. A helper's `RESOURCE_EXHAUSTED (code 429)` appears only as text in its parent's transcript. | — | — |
+
+Not a usage stop: Claude `error:"authentication_failed"` ("Login reached its time limit"), `server_error`,
+and a bare 429 with `error:"unknown"`.
+
+Rules: only main chats of the active project (no helpers or guardians), read from the last 512 KB of the
+transcript when the file changed (4 MB once when a note is built). A stop counts while no newer real reply
+or turn start exists and the chat is not working; stops older than 24 h whose window already reset are
+ignored (no notes for old history). A note's text depends only on the transcript and is written only when
+its bytes change. Notes whose front matter says `generator: omnitool-usage-note` are OmniTool's: removed when
+the chat ends a turn normally after the stop, or by **Done ✓** (the stop is then kept in
+`config.local.json` `dismissedUsageStops`, as is a note deleted by hand, so it is not written again). The
+section after `<!-- agent-summary -->` belongs to the agents and is kept byte for byte. After a change the
+wiki is rebuilt when the project has a `wiki.config.json` (one build per project at a time).
+
+**Early warning:** a plan window (Claude 5h/weekly, Codex 5h/weekly, Antigravity Gemini or Claude/GPT pool)
+at 90% or more while chats on it are working: `TelemetrySnapshot.usageAlerts`, a banner over the tabs and
+one Windows toast per window and reset time.

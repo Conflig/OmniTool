@@ -16,8 +16,9 @@ import { renderMarkdownToHtml } from './utils/markdown';
 import ProjectMindView from './components/ProjectMindView';
 import { wikiThemeVars } from './utils/wikiTheme';
 import SetupCheck from './components/SetupCheck';
+import UnfinishedNotices, { UsageAlertBanner } from './components/UnfinishedNotices';
 
-type ActiveTab = 'wiki' | 'board' | 'thinking' | 'quotas' | 'agents';
+type ActiveTab = 'wiki' | 'thinking' | 'quotas' | 'agents';
 
 /** Where chats start for a project (work folder), defaulting to the project folder. */
 function projectWorkDir(p: Pick<ProjectItem, 'rootPath' | 'workDir'>): string {
@@ -173,6 +174,9 @@ function buildBoardThemeCss(theme: ThemeId): string {
   `;
 }
 
+// Quick picks for a project's icon; any emoji can also be typed in the field beside them.
+const PROJECT_ICONS = ['🏂', '❄️', '🎮', '🛒', '🌲', '🛠️', '🎨', '📦', '🚀', '🧪', '🎬', '🎵', '🏔️', '🤖', '📚', '⭐'];
+
 function enhanceWorkspaceBoardHtml(rawHtml: string, theme: ThemeId): string {
   const html = rawHtml || '';
   const themeStyle = `<style id="omnitool-live-theme">${buildBoardThemeCss(theme)}</style>`;
@@ -211,7 +215,7 @@ export default function App() {
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot | null>(null);
   const [docs, setDocs] = useState<ProjectDocsPayload | null>(null);
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>('board');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('wiki');
   const [thinkingViewMode, setThinkingViewMode] = useState<'mind' | 'cards'>('mind');
   const [layoutMode, setLayoutMode] = useState<LayoutMode>('workspace');
   const [vendorFilter, setVendorFilter] = useState<'all' | VendorId>('all');
@@ -403,6 +407,16 @@ export default function App() {
     setWikiBuild(null);
   }, [docsProjectId]);
 
+  // Usage-limit early warnings hidden by the user (per plan window and reset time).
+  const [hiddenUsageAlerts, setHiddenUsageAlerts] = useState<string[]>([]);
+
+  const handleNoteDone = async (fileName: string) => {
+    if (!docs) return;
+    const res = await window.omniTool.dismissUnfinishedNote({ projectId: docs.projectId, fileName });
+    if (res.docs) setDocs(res.docs);
+    setStatusBanner(res.message);
+  };
+
   const handleRebuildWiki = async () => {
     if (!docs) return;
     setWikiBuild({ running: true, output: 'Building wiki…' });
@@ -412,16 +426,6 @@ export default function App() {
     setStatusBanner(res.ok ? 'Wiki rebuilt.' : 'Wiki build failed — see the output in the Wiki tab.');
   };
 
-  // Wiki tab comes first when the project has a wiki; fall back to the board when it does not
-  const lastTabProjectRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!docsProjectId) return;
-    if (lastTabProjectRef.current !== docsProjectId) {
-      lastTabProjectRef.current = docsProjectId;
-      if (wikiIndexUrl && activeTab === 'board') setActiveTab('wiki');
-    }
-    if (!hasWikiTab && activeTab === 'wiki') setActiveTab('board');
-  }, [docsProjectId, wikiIndexUrl, hasWikiTab, activeTab]);
 
   // The guide opens in front when it takes over the Wiki tab.
   useEffect(() => {
@@ -689,6 +693,7 @@ export default function App() {
     const cleaned: ProjectItem = {
       ...d,
       name: d.name.trim() || d.rootPath.split(/[\\/]/).filter(Boolean).pop() || 'Project',
+      icon: (d.icon || '').trim().slice(0, 8) || undefined,
       workDir: wd && !samePathLoose(wd, d.rootPath) ? wd : undefined,
       linkedFolders: (d.linkedFolders || [])
         .filter((lf) => lf.path.trim())
@@ -743,7 +748,18 @@ export default function App() {
     setStatusBanner(`Switched to project "${name?.trim() || rootPath}" (registering Antigravity workspace in background...)`);
   };
 
+  // Remove button beside the project picker: the first click arms it ("Click again to remove"),
+  // the second removes. It disarms after 4 s or when another project is picked, so one stray
+  // click never drops a project. Only the list entry goes; files on disk stay.
+  const [removeArmedId, setRemoveArmedId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!removeArmedId) return;
+    const t = window.setTimeout(() => setRemoveArmedId(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [removeArmedId]);
+
   const handleRemoveProject = async (projectId: string, projectName: string) => {
+    setRemoveArmedId(null);
     const res = await window.omniTool.removeProject(projectId);
     setConfig(res.config);
     setDocs(res.docs);
@@ -755,6 +771,10 @@ export default function App() {
   const filteredSessions = useMemo(() => {
     const list = telemetry?.sessions || [];
     return list.filter((s) => {
+      // Codex's "Guardian review" threads are automatic approval checks (model codex-auto-review),
+      // not chats anyone opens: keep them out of the chat list. The Mind view still shows them
+      // as short-lived helpers while they run.
+      if (s.workerRole === 'guardian') return false;
       if (vendorFilter !== 'all' && s.vendor !== vendorFilter) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -780,6 +800,7 @@ export default function App() {
       <div className="hub-subbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <strong>OMNITOOL — MULTI-AGENT DESKTOP LAUNCHER &amp; TELEMETRY</strong>
+          <span className="app-version" title="OmniTool version">v{__APP_VERSION__}</span>
           {telemetry?.isDemoData && (
             <span style={{ color: '#ffad42', fontWeight: 700 }}>
               [DEMO TELEMETRY PREVIEW — Toggle off in Settings or add an active project]
@@ -856,7 +877,7 @@ export default function App() {
             {config.projects.length === 0 && <option value="">No project selected — click + New / Add Project</option>}
             {config.projects.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name} — {projectWorkDir(p)}
+                {p.icon ? `${p.icon} ` : ''}{p.name} — {projectWorkDir(p)}
               </option>
             ))}
           </select>
@@ -879,6 +900,19 @@ export default function App() {
               title="Project settings: name, work folder (where chats start) and linked folders"
             >
               ⚙ Project
+            </button>
+          )}
+
+          {activeProject && (
+            <button
+              className={`deck-btn${removeArmedId === activeProject.id ? ' danger' : ''}`}
+              onClick={() => {
+                if (removeArmedId === activeProject.id) void handleRemoveProject(activeProject.id, activeProject.name);
+                else setRemoveArmedId(activeProject.id);
+              }}
+              title="Remove this project from OmniTool's list (its files on disk are not touched)"
+            >
+              {removeArmedId === activeProject.id ? 'Click again to remove' : '✕ Remove'}
             </button>
           )}
         </div>
@@ -1213,13 +1247,9 @@ export default function App() {
           {layoutMode !== 'chat' && (
             <main className="docs-pane">
               <nav className="tab-bar">
-                {hasWikiTab && (
-                  <button className={`tab-btn ${activeTab === 'wiki' ? 'active' : ''}`} onClick={() => setActiveTab('wiki')}>
-                    📖 {showingGuide ? 'Getting started' : 'Wiki'}
-                  </button>
-                )}
-                <button className={`tab-btn ${activeTab === 'board' ? 'active' : ''}`} onClick={() => setActiveTab('board')}>
-                  🗂️ Workspace Board
+                {/* The wiki replaced the old Workspace Board tab (2026-12-14): one place for a project's docs. */}
+                <button className={`tab-btn ${activeTab === 'wiki' ? 'active' : ''}`} onClick={() => setActiveTab('wiki')}>
+                  📖 {showingGuide ? 'Getting started' : 'Wiki'}
                 </button>
                 <button className={`tab-btn ${activeTab === 'thinking' ? 'active' : ''}`} onClick={() => setActiveTab('thinking')}>
                   ✦ Project Mind ({telemetry?.workers.length || 0})
@@ -1311,6 +1341,30 @@ export default function App() {
               </div>
 
               <div className="tab-content">
+                <UsageAlertBanner
+                  alerts={(telemetry?.usageAlerts || []).filter((a) => !hiddenUsageAlerts.includes(a.key))}
+                  onDismiss={(key) => setHiddenUsageAlerts((prev) => [...prev, key])}
+                />
+                {activeTab === 'wiki' && !showingGuide && docs && activeProject && docs.projectId === activeProject.id && (
+                  <UnfinishedNotices
+                    notes={docs.unfinishedNotes || []}
+                    hasWikiConfig={Boolean(docs.wikiConfigPath)}
+                    onDone={(note) => void handleNoteDone(note.fileName)}
+                    onOpen={(note) => {
+                      if (note.wikiUrl && wikiIndexUrl) {
+                        const url = note.wikiUrl;
+                        setWikiStack((prev) => {
+                          if (prev.list[prev.idx] === url) return prev;
+                          const list = [...prev.list.slice(0, prev.idx + 1), url];
+                          return { list, idx: list.length - 1 };
+                        });
+                        navigateWiki(url);
+                      } else {
+                        void window.omniTool.openPathInExplorer(note.fullPath);
+                      }
+                    }}
+                  />
+                )}
                 {/* TAB 0: PROJECT WIKI (<rootPath>/wiki/index.html via omnitool-file:). Kept mounted so the page survives tab switches. */}
                 {wikiIndexUrl && wikiMountSrc && (
                   <div
@@ -1444,37 +1498,16 @@ export default function App() {
                   </div>
                 )}
 
-                {/* TAB 1: WORKSPACE BOARD.HTML (MAIN USER OVERVIEW) */}
-                {activeTab === 'board' && (
-                  <div className="y2k-card" style={{ height: 'calc(100vh - 215px)', display: 'flex', flexDirection: 'column', marginBottom: 0 }}>
+                {activeTab === 'wiki' && !showingGuide && !hasWikiTab && (
+                  <div className="y2k-card">
                     <div className="y2k-card-header">
-                      <h3>{docs?.workspaceBoardPath || 'docs/Workspace Board.html'}</h3>
-                      <div style={{ display: 'flex', gap: 8 }}>
-                        {docs?.workspaceBoardPath && (
-                          <button
-                            className="mini-btn"
-                            onClick={() => window.omniTool.openPathInExplorer(docs.workspaceBoardPath)}
-                          >
-                            Open HTML File ↗
-                          </button>
-                        )}
-                      </div>
+                      <h3>No wiki yet</h3>
                     </div>
-                    <iframe
-                      title="Workspace Board"
-                      sandbox="allow-scripts"
-                      srcDoc={enhanceWorkspaceBoardHtml(
-                        docs?.workspaceBoardHtml || '',
-                        (config.theme as string) === 'steam' ? 'antigravity' : config.theme
-                      )}
-                      style={{
-                        flex: 1,
-                        width: '100%',
-                        border: '1px solid var(--border-bevel)',
-                        borderRadius: 8,
-                        background: 'var(--bg-main)'
-                      }}
-                    />
+                    <p style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                      {activeProject ? `${activeProject.name} has` : 'This project has'} no <code>wiki.config.json</code> yet.
+                      Ask an agent in this project to make the wiki (the workspace-wiki skill); it builds it from the
+                      project's Markdown pages and it shows up here.
+                    </p>
                   </div>
                 )}
 
@@ -1998,6 +2031,35 @@ export default function App() {
                 value={projSettingsDraft.name}
                 onChange={(e) => setProjSettingsDraft({ ...projSettingsDraft, name: e.target.value })}
               />
+            </div>
+            <div className="form-row">
+              <label>Icon (shown before the name in the project picker)</label>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
+                {PROJECT_ICONS.map((ic) => (
+                  <button
+                    key={ic}
+                    className={`mini-btn${projSettingsDraft.icon === ic ? ' active' : ''}`}
+                    style={{ fontSize: 16, minWidth: 32, outline: projSettingsDraft.icon === ic ? '2px solid var(--accent)' : undefined }}
+                    onClick={() => setProjSettingsDraft({ ...projSettingsDraft, icon: ic })}
+                    title={ic}
+                  >
+                    {ic}
+                  </button>
+                ))}
+                <input
+                  className="form-input"
+                  style={{ width: 90 }}
+                  placeholder="any emoji"
+                  value={projSettingsDraft.icon || ''}
+                  onChange={(e) => setProjSettingsDraft({ ...projSettingsDraft, icon: e.target.value })}
+                  title="Type or paste any emoji (Win + . opens the emoji panel)"
+                />
+                {projSettingsDraft.icon && (
+                  <button className="mini-btn" onClick={() => setProjSettingsDraft({ ...projSettingsDraft, icon: '' })}>
+                    No icon
+                  </button>
+                )}
+              </div>
             </div>
             <div className="form-row">
               <label>Project Folder (docs, wiki/, handoffs, starter files)</label>

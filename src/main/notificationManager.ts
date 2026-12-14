@@ -305,6 +305,21 @@ export class NotificationManager {
     } catch {}
   }
 
+  /** A plain toast (usage-limit early warning). Clicking it brings OmniTool to the front. */
+  public showPlainToast(title: string, body: string): void {
+    if (!Notification.isSupported()) return;
+    try {
+      const toast = new Notification({ title, body, icon: fs.existsSync(this.iconPaths.asking) ? this.iconPaths.asking : undefined });
+      toast.on('click', () => {
+        if (!this.mainWindow.isDestroyed()) {
+          if (this.mainWindow.isMinimized()) this.mainWindow.restore();
+          this.mainWindow.focus();
+        }
+      });
+      toast.show();
+    } catch {}
+  }
+
   public sendTestNotification(projectName: string): void {
     if (!Notification.isSupported()) return;
     this.applyTaskbarVisual('asking', true);
