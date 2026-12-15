@@ -14,6 +14,27 @@ Edit the `.md` files (and the `*.resources.json` / `*.tasks.json` lists), never 
 HTML. Every build rewrites the HTML it owns. The Markdown is what AI agents read, so it must
 stay complete on its own.
 
+## Writing a reader-facing wiki
+
+Start with the questions the project owner comes to the wiki to answer. Use the project's existing sections and names. For a game like SNOW, use these as a model:
+
+| Section | What the reader should find |
+|---|---|
+| Game Design | What the player does, how it should feel and why a decision matters. Use a short example from play. Identify proposals and open decisions. |
+| Art Bible | The intended look and the visual cues that produce it. Put relevant scans, concepts or screenshots beside the rule they illustrate. Caption the specific detail to look for. For a material bake, align color, height and normal in one row per sample and link to full-size assets or scale information. |
+| Systems | What is live, being built, awaiting review or due for a rebuild. For each system identify its inputs, its consumers and what depends on it working. Trace a concrete event through the systems. Date the status and check the feature page or current implementation when an older plan disagrees. |
+| Resources | Asset inventories, originals, measurements and full reference sets. Keep an existing Resources section when curating the rest of the wiki. |
+
+For a curated wiki, list the reader-facing Markdown explicitly in each source's `include` array. The builder indexes everything matched there, including pages omitted from `pages`. Use `pages` for names and order and `categories` for navigation. Keep full technical Markdown available at its source. When a technical document mixes decisions with implementation history, publish a concise reader-facing page and link to the detail where needed. A project that asks for a full technical reference can keep broad include patterns.
+
+When updating a subject, edit its existing page where the reader already looks. After rebuilding, check the actual page for its examples, captions and working links. A picture listed in Resources can also appear on the design page that explains it, using the same image file.
+
+### Full-resolution sources for image analysis
+
+For every screenshot or texture used as visual evidence, keep a direct link to the highest-resolution source file in the page's Markdown. For a texture set, link each original map individually and label its channel. A gallery may display a smaller preview or contact sheet. Place the original links beside it so an agent reading the Markdown can open the files directly.
+
+When analyzing a feature, open the linked original and check its pixel dimensions. If the image viewer shrinks it, inspect the relevant area at native resolution (one image pixel per displayed pixel), using crops as needed. Use the overview to locate the feature. When only a reduced image is available, record that limitation. When a higher-resolution source becomes available, update the Markdown link and verify the published link reaches that file.
+
 ## Build
 
 ```
