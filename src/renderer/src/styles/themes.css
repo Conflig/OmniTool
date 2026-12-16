@@ -2254,11 +2254,15 @@ button, select, input, textarea {
 }
 
 /* OmniTool version next to the app title in the top bar. */
-.app-version {
-  margin-left: 8px;
-  font-size: 10.5px;
-  opacity: 0.65;
-  font-family: Consolas, monospace;
+.update-notes {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 42vh;
+  overflow: auto;
+  padding: 12px;
+  font: inherit;
+  line-height: 1.5;
+  background: rgba(128, 128, 128, .12);
 }
 
 /* Unfinished work (usage-limit notes) strip on the Wiki tab, and the near-limit early warning. */

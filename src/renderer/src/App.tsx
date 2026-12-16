@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  UpdateInfo,
   IntegrationCheck,
   DiscoveredEnvironment,
   DockStatus,
@@ -140,7 +141,27 @@ export default function App() {
   const [handoffNote, setHandoffNote] = useState('');
   const [skillsFeedback, setSkillsFeedback] = useState<string>('');
 
-  const anyModalOpen = showSetupCheck || showSetupModal || showNewProjectModal || Boolean(handoffSource) || Boolean(projSettingsDraft) || Boolean(reviewPage);
+  const [updatesOpen, setUpdatesOpen] = useState(false);
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [updateBusy, setUpdateBusy] = useState('');
+  async function checkUpdate() {
+    setUpdateBusy('Checking GitHub…');
+    try { setUpdate(await window.omniTool.checkUpdate()); }
+    catch { setUpdate({ installed: false, version: null, notes: '', error: 'Could not check for updates.' }); }
+    finally { setUpdateBusy(''); }
+  }
+  useEffect(() => {
+    const timer = window.setTimeout(() => void checkUpdate(), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+  async function installUpdate(info: UpdateInfo) {
+    if (!info.version) return;
+    setUpdateBusy('Waiting for confirmation, download and verification…');
+    try { await window.omniTool.installUpdate(info.version); }
+    catch (error) { setUpdate({ ...info, version: null, error: (error as Error).message }); }
+    finally { setUpdateBusy(''); }
+  }
+  const anyModalOpen = updatesOpen || showSetupCheck || showSetupModal || showNewProjectModal || Boolean(handoffSource) || Boolean(projSettingsDraft) || Boolean(reviewPage);
 
   useEffect(() => {
     window.omniTool.guideInfo().then(setGuide, () => setGuide(null));
@@ -717,8 +738,10 @@ export default function App() {
       {/* Top Skin & Mode Strip */}
       <div className="hub-subbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <strong>OMNITOOL — MULTI-AGENT DESKTOP LAUNCHER &amp; TELEMETRY</strong>
-          <span className="app-version" title="OmniTool version">v{__APP_VERSION__}</span>
+          <strong>OMNITOOL</strong>
+          <button className="skin-pill" onClick={() => setUpdatesOpen(true)} title="Check for OmniTool updates">
+            v{__APP_VERSION__} · {update?.version ? 'Update to ' + update.version : update?.error ? 'Updates ⚠' : 'Updates'}
+          </button>
           {telemetry?.isDemoData && (
             <span style={{ color: '#ffad42', fontWeight: 700 }}>
               [DEMO TELEMETRY PREVIEW — Toggle off in Settings or add an active project]
@@ -2152,6 +2175,26 @@ export default function App() {
       )}
 
       {/* First-Run / SETUP.md & Dynamic Paths Modal */}
+      {updatesOpen && (
+        <div className="modal-backdrop">
+          <div className="modal-panel setup-check" role="dialog" aria-modal="true" aria-label="OmniTool updates">
+            <div className="setup-check-head">
+              <h2>OmniTool updates</h2>
+              <button className="icon-mini-btn" aria-label="Close updates" disabled={updateBusy.startsWith('Waiting')} onClick={() => setUpdatesOpen(false)}>✕</button>
+            </div>
+            <p>Current version · {__APP_VERSION__}</p>
+            <p role="status">{updateBusy || update?.error || (update?.version ? 'Available · ' + update.version : 'You’re up to date.')}</p>
+            {update?.version && <pre className="update-notes">{update.notes || 'No release notes.'}</pre>}
+            {update?.version && !update.installed && <p>Open Releases to download a portable copy or the Windows installer.</p>}
+            <div className="setup-check-actions">
+              <button className="mini-btn" onClick={() => void window.omniTool.openReleases()}>Open Releases</button>
+              <button className="mini-btn" disabled={!!updateBusy} onClick={() => void checkUpdate()}>Check for updates</button>
+              {update?.installed && update.version &&
+                <button className="gel-btn gel-codex" disabled={!!updateBusy} onClick={() => void installUpdate(update)}>Update and restart</button>}
+            </div>
+          </div>
+        </div>
+      )}
       {showSetupCheck && (
         <SetupCheck
           checks={checks}

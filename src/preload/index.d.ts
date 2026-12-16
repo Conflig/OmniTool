@@ -1,4 +1,5 @@
 import type {
+  UpdateInfo,
   IntegrationCheck,
   DiscoveredEnvironment,
   DockStatus,
@@ -36,6 +37,9 @@ export interface OmniToolBridge {
     environment: DiscoveredEnvironment;
     telemetry: TelemetrySnapshot;
   }>;
+  checkUpdate: () => Promise<UpdateInfo>;
+  installUpdate: (version: string) => Promise<boolean>;
+  openReleases: () => Promise<void>;
   checkHealth: (confirm?: { vendor: VendorId; version: string }) => Promise<IntegrationCheck[]>;
   discoverEnvironment: () => Promise<DiscoveredEnvironment>;
   saveConfig: (cfg: HubConfig) => Promise<{ config: HubConfig; configPath: string; telemetry: TelemetrySnapshot }>;

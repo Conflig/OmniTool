@@ -111,3 +111,4 @@ Pure React 19 + TypeScript + self-contained CSS custom properties (`themes.css`)
 - [Usage readings](features/usage-readings.md) join the active profile to Desktop organization history. Watchers use the bounded JSONL cache and mindContext. Quota windows communicate availability and age to the renderer.
 - [Desktop compatibility](features/desktop-compatibility.md) connects Setup check to resolveEnvironment and integrationHealth. The launcher handles native links, docking and terminal arguments.
 - [Windows distribution](features/windows-release.md) uses electron-builder with a shared app ID for the per-user installer and the running Electron app. Both distributions include the guide and wiki compiler.
+- [Windows updates](features/windows-updates.md) connect the version button to updateHandlers through preload. releaseUpdate reads private GitHub release metadata, selects a newer installer and verifies the download. NSIS launches the installed app on completion.

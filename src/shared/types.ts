@@ -1,4 +1,11 @@
 export type VendorId = 'claude' | 'codex' | 'antigravity';
+export interface UpdateInfo {
+  installed: boolean;
+  version: string | null;
+  notes: string;
+  error?: string;
+}
+
 export interface IntegrationCheck {
   vendor: VendorId;
   version: string | null;

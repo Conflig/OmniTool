@@ -37,7 +37,7 @@ nsis:
   createStartMenuShortcut: true
   createDesktopShortcut: false
   shortcutName: OmniTool
-  runAfterFinish: false
+  runAfterFinish: true
 portable:
   artifactName: OmniTool-Portable-${version}.exe
 npmRebuild: false

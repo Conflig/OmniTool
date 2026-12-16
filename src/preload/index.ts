@@ -13,6 +13,9 @@ import type {
 
 const omniToolApi = {
   init: () => ipcRenderer.invoke('hub:init'),
+  checkUpdate: () => ipcRenderer.invoke('hub:update:check'),
+  installUpdate: (version: string) => ipcRenderer.invoke('hub:update:install', version),
+  openReleases: () => ipcRenderer.invoke('hub:update:releases'),
   checkHealth: (confirm?: { vendor: VendorId; version: string }) => ipcRenderer.invoke('hub:health', confirm),
   discoverEnvironment: () => ipcRenderer.invoke('hub:env:discover'),
   saveConfig: (cfg: HubConfig) => ipcRenderer.invoke('hub:config:save', cfg),

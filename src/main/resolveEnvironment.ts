@@ -123,6 +123,21 @@ export function findExecutable(name: string, override?: string | null, extraDirs
   return null;
 }
 
+export function findGitHubCli(): string | null {
+  const candidates = [process.env.ProgramFiles, process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs')];
+  for (const root of candidates) {
+    if (!root) continue;
+    const exe = path.join(root, 'GitHub CLI', 'gh.exe');
+    if (fs.existsSync(exe)) return exe;
+  }
+  for (const dir of (process.env.PATH || '').split(path.delimiter)) {
+    if (!path.isAbsolute(dir)) continue;
+    const exe = path.join(dir, 'gh.exe');
+    if (fs.existsSync(exe)) return exe;
+  }
+  return null;
+}
+
 export function findLatestVersionedSqlite(dir: string, prefix: string): string | null {
   if (!dir || !fs.existsSync(dir)) return null;
   const regex = new RegExp(`^${prefix}_(\\d+)\\.sqlite$`);

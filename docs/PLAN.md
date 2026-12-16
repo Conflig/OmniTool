@@ -23,6 +23,10 @@ The owner requested all review fixes and a published Windows build.
 | S4 · Launch and compatibility | Check vendor keys, launch failures, CLI handoff delivery, network paths, app versions and integration signals. |
 | S5 · Windows | Produce a stable install target and a portable build. Verify release artifacts and publish both to the existing private repository. |
 
+## Windows updates 1.1.1
+
+U1 · Launch after setup. Check the latest private GitHub release at startup and on demand. Show notes and request approval before downloading, verifying, installing and restarting. Leave portable copies untouched.
+
 ## Verification
 
 The code passed typechecking and the production build. The [publication checks](features/wiki-publishing.md) and [editor checks](features/wiki-review.md) passed on isolated data. [Feature rules](features/feature-records.md) were synchronized for three agents. [Reading position](features/wiki-reading.md) still needs verification in the packaged app after a restart.
@@ -30,3 +34,5 @@ The code passed typechecking and the production build. The [publication checks](
 [Project safety](features/project-safety.md), [chat isolation and order](features/chat-lists.md), [usage](features/usage-readings.md) and [compatibility](features/desktop-compatibility.md) passed their automated regression checks. Desktop version detection and local data checks succeeded on all three installed apps. The Windows installer and portable executable both report 1.1.0. Their checksums and packaging details are in the [Windows record](features/windows-release.md).
 
 Manual checks still open include login switching, native docking and delivery of a handoff, comparing live usage with each account, and a Windows restart after pinning the installed shortcut. Shared rules direct agents to document and validate features. Compliance still needs review.
+
+[U1](features/windows-updates.md) passed the automated version, integrity and packaging checks. The private download path verified the published 1.1.0 installer. A full update initiated inside the installed app remains unverified until a newer release is available.

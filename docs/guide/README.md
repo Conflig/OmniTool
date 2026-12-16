@@ -12,6 +12,14 @@ Run **OmniTool-Setup** and open **OmniTool** from Start. Right-click that Start 
 
 The portable download runs from a temporary folder. Keep the download for occasional use. A pin created from its running window can stop working after a restart.
 
+## Update OmniTool
+
+Setup opens OmniTool when installation finishes. The installed app checks the latest private GitHub release at startup. Click **Updates** beside the version number for a manual check and release notes.
+
+Save any edits. Choose **Update and restart** and confirm the prompt. OmniTool checks the download against the GitHub checksum before it closes. Windows setup then installs the new version and opens OmniTool. You can cancel before downloading.
+
+Sign in to GitHub CLI with access to the private repository for in-app updates. If the check fails or you use the portable build, choose **Open Releases** and download the appropriate file from GitHub.
+
 ## The three helpers
 
 | Helper | Made by | Install this (best) | Fallback | What you get in OmniTool |
