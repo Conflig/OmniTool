@@ -3,9 +3,12 @@
 // Getting started guide in the Wiki tab. Uses the same discovery as resolveEnvironment.ts
 // (and scripts/doctor.mjs): desktop app (URL protocol), CLI on PATH, data folder, Python.
 import React from 'react';
-import type { AgentStartReport, DiscoveredEnvironment, GuideWikiInfo, VendorId } from '@shared/types';
+import type { IntegrationCheck, AgentStartReport, DiscoveredEnvironment, GuideWikiInfo, VendorId } from '@shared/types';
 
 interface Props {
+  checks: IntegrationCheck[];
+  healthError: boolean;
+  onVerify: (confirm: { vendor: VendorId; version: string }) => void;
   env: DiscoveredEnvironment | null;
   guide: GuideWikiInfo | null;
   /** What happened to the agent desktop apps when OmniTool started. */
@@ -35,7 +38,7 @@ const START_TEXT: Record<string, string> = {
   failed: 'failed to start'
 };
 
-export default function SetupCheck({ env, guide, agentStart, projectsRoot, projectCount, demo, onOpenGuide, onRefresh, onSetupPaths, onClose }: Props) {
+export default function SetupCheck({ checks, healthError, onVerify, env, guide, agentStart, projectsRoot, projectCount, demo, onOpenGuide, onRefresh, onSetupPaths, onClose }: Props) {
   const link = (url: string | null | undefined, text = 'How to install') =>
     url ? (
       <button className="setup-check-link" onClick={() => onOpenGuide(url)}>{text} →</button>
@@ -102,6 +105,18 @@ export default function SetupCheck({ env, guide, agentStart, projectsRoot, proje
             </tbody>
           </table>
         )}
+        <h3>Desktop compatibility</h3>
+        <p className="setup-check-intro">OmniTool checks launch settings and local chat data every ten minutes. Before confirming a version, open a project, dock the app, switch chats and compare usage.</p>
+        {healthError ? <p>Compatibility check failed. Try Check again.</p> :
+          checks.map(c => (
+            <div className="health-row" key={c.vendor}>
+              <span><b>{NAMES[c.vendor]}</b> {c.changed && c.previous + ' → '}{c.version || '—'} · {c.state}
+                {c.issues.length > 0 && <div>{c.issues.join(' · ')}</div>}
+              </span>
+              {c.version && !c.issues.length && c.state !== 'Verified' &&
+                <button className="mini-btn" onClick={() => onVerify({ vendor: c.vendor, version: c.version! })}>I tested this version</button>}
+            </div>
+          ))}
         {demo && <p className="setup-check-demo"><span className="demo-badge">DEMO DATA</span> Demo: ON shows made-up agents. Turn it off with the "Demo: ON" button at the top.</p>}
         <div className="setup-check-actions">
           {guide?.indexUrl && <button className="mini-btn" onClick={() => onOpenGuide(guide.indexUrl!)}>Open Getting started</button>}

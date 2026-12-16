@@ -58,6 +58,7 @@ export class NotificationManager {
   private badges: Record<'working' | 'reply' | 'asking', NativeImage | null>;
 
   private seeded = false;
+  private profileKey?: string;
   private prevSessions = new Map<string, SeenSessionState>();
   private lastNotifiedAt = new Map<string, number>();
   private unreadKeys = new Set<string>();
@@ -168,6 +169,13 @@ export class NotificationManager {
     snap: TelemetrySnapshot,
     config: HubConfig
   ): { unreadKeys: string[]; alerts: NotificationAlertEvent[] } {
+    if (snap.profileKey !== this.profileKey) {
+      this.profileKey = snap.profileKey;
+      this.prevSessions.clear();
+      this.unreadKeys.clear();
+      this.lastNotifiedAt.clear();
+      this.seeded = false;
+    }
     const activeProject = config.projects.find((p) => p.id === config.activeProjectId) || config.projects[0];
     const projectName = activeProject?.name || 'OmniTool';
     const notificationsEnabled = config.notificationsEnabled !== false;

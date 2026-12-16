@@ -17,6 +17,8 @@ import {
   probeClaudeUsage
 } from './claudeUsageProbe';
 import { getCodexProbeReading, maybeProbeCodexUsage, pickNewerCodexQuota, probeCodexUsage } from './codexUsageProbe';
+import { createHash } from 'node:crypto';
+import { readClaudeScope } from '../claudeDesktopSessions';
 import { getProjectChatRoots } from '../projectPaths';
 
 export class TelemetryEngine {
@@ -32,7 +34,7 @@ export class TelemetryEngine {
   public async forceQuotaRefresh(config: HubConfig): Promise<void> {
     await Promise.all([
       refreshAntigravityQuotaAsync(config.agents.antigravity.binaryPath, true),
-      probeClaudeUsage(config.agents.claude.binaryPath, true),
+      readClaudeScope() ? Promise.resolve() : probeClaudeUsage(config.agents.claude.binaryPath, true),
       probeCodexUsage(config.agents.codex.binaryPath, true)
     ]);
   }
@@ -43,7 +45,8 @@ export class TelemetryEngine {
     // Chats belong to the project when their cwd is inside the project folder OR the work folder.
     const projectRoots = getProjectChatRoots(activeProject);
 
-    const claudeRes = pollClaudeTelemetry(config.agents.claude.dataDir, projectRoots);
+    const scope = readClaudeScope();
+    const claudeRes = pollClaudeTelemetry(config.agents.claude.dataDir, projectRoots, scope);
     const codexRes = pollCodexTelemetry(config.agents.codex.dataDir, projectRoots);
     const agyRes = pollAntigravityTelemetry(
       config.agents.antigravity.dataDir,
@@ -120,13 +123,13 @@ export class TelemetryEngine {
       tickerLine = `[${pick.modelLabel} • ${pick.role}] ${pick.currentToolOrFile} — ${pick.thinkingText.slice(0, 115)}`;
     }
 
-    // Claude desktop chats never update the status-line file, so ask the CLI when the reading is old.
+    // Never mix CLI quota with a Desktop profile.
     if (!isDemoData) {
       const now = Date.now();
       const claudeActive = claudeRes.workers.some(
         (w) => w.status === 'working' || now - w.updatedAt < CLAUDE_ACTIVE_WITHIN_MS
       );
-      maybeProbeClaudeUsage(config.agents.claude.binaryPath, claudeRes.quota.updatedAt, claudeActive);
+      if (!scope) maybeProbeClaudeUsage(config.agents.claude.binaryPath, claudeRes.quota.updatedAt, claudeActive);
       // Codex only writes its figures when a turn ends; asking its CLI is free, so do it every 5 minutes.
       maybeProbeCodexUsage(config.agents.codex.binaryPath, codexRes.quota.updatedAt);
     }
@@ -134,12 +137,13 @@ export class TelemetryEngine {
     const quotas = isDemoData
       ? this.buildDemoQuotas()
       : settleQuotas({
-          claude: pickNewerClaudeQuota(claudeRes.quota, getClaudeProbeReading()),
+          claude: scope?.quota ?? pickNewerClaudeQuota(claudeRes.quota, getClaudeProbeReading()),
           codex: pickNewerCodexQuota(codexRes.quota, getCodexProbeReading()),
           antigravity: agyRes.quota
         });
 
     this.lastSnapshot = {
+      profileKey: scope ? createHash('sha256').update(scope.key).digest('hex').slice(0, 16) : undefined,
       timestamp: Date.now(),
       activeProjectPath: activePath,
       activeProjectRoots: projectRoots,

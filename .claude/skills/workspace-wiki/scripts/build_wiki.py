@@ -70,6 +70,7 @@ INTRO_NOTE = "{pages} pages."
 SHOW_SOURCE = True
 FOOTER = "Generated from the Markdown sources. Edit the sources, not this page."
 RESOURCES_DIR: Path | None = None
+TRACKED_DIRS: list[Path] = []
 RESOURCES_CAT = "resources"
 THUMBS_DEFAULT: Path | None = None
 TASK_FILES: list[Path] = []
@@ -116,7 +117,7 @@ def configure(cfg: dict, base: Path) -> None:
     """Load the config's settings into this module's globals. Relative paths resolve against `base`."""
     global ROOT, LINK_ROOTS, SITE_TITLE, SITE_SUBTITLE, DEFAULT_OUT, SOURCES, MOUNTS, FRIENDLY, ORDER
     global CATEGORIES, CAT_NAME, CAT_SLUG, CAT_BLURB, CAT_RULES, FALLBACK_CAT, INTRO_HTML, INTRO_NOTE
-    global SHOW_SOURCE, FOOTER, RESOURCES_DIR, RESOURCES_CAT, THUMBS_DEFAULT, TASK_FILES
+    global SHOW_SOURCE, FOOTER, RESOURCES_DIR, RESOURCES_CAT, THUMBS_DEFAULT, TASK_FILES, TRACKED_DIRS
     global NOTICES_DIR, NOTICES_TITLE, NOTICES_MOUNT
 
     def path(p: str) -> Path:
@@ -136,7 +137,8 @@ def configure(cfg: dict, base: Path) -> None:
     ORDER = {p["path"]: i for i, p in enumerate(pages)}
     cats = list(cfg.get("categories", [])) or [{"id": "pages", "name": "Pages"}]
     res = cfg.get("resources") or {}
-    if (res.get("dir") or res.get("tasks")) and res.get("category", "resources") not in [c["id"] for c in cats]:
+    TRACKED_DIRS = [path(p) for p in res.get("track", [])]
+    if (res.get("dir") or res.get("tasks") or TRACKED_DIRS) and res.get("category", "resources") not in [c["id"] for c in cats]:
         cats.append({"id": res.get("category", "resources"), "name": "Resources",
                      "blurb": "Every asset with its source files and where it lives."})
     # Notices: config `notices: {dir, title}`; without the key, docs/unfinished is used when it
@@ -1110,6 +1112,11 @@ class Builder:
             found: dict[Path, None] = {}
             for pat in include:
                 for p in sorted(folder.glob(pat)):
+                    # A broad legacy glob should not publish newly required agent records.
+                    virtual = posixpath.join(virt, p.relative_to(folder).as_posix()).lower()
+                    if has_glob(pat) and (virtual.startswith("docs/features/") or
+                                          virtual in {"docs/plan.md", "docs/architecture.md", "agents.md", "claude.md", "gemini.md"}):
+                        continue
                     if p.is_file():
                         found[p] = None
             for p in sorted(found):
@@ -1166,7 +1173,48 @@ class Builder:
                     page.name = f"{page.name} ({folder})"
 
     # ---------------- resources
+    def tracked_resources(self, listed: set[Path]) -> None:
+        """Index dedicated asset folders. Keep author-maintained lists authoritative."""
+        if not TRACKED_DIRS:
+            return
+        page = Page("resources/_files.json", None, "resources")
+        page.out, page.cat = "resources/_files.html", RESOURCES_CAT
+        page.name = page.title = "Asset files"
+        page.order = (1, 0, page.name)
+        parts, terms = [], []
+        for folder in TRACKED_DIRS:
+            if not folder.is_dir():
+                continue
+            rows = []
+            real_folder, output = folder.resolve(), self.out.resolve()
+            for f in sorted(folder.rglob("*")):
+                rel = f.relative_to(folder)
+                if any(part.startswith((".", "~")) for part in rel.parts):
+                    continue
+                if (f.suffix.lower() in {".md", ".import", ".tmp", ".uid"} or
+                        f.name.endswith((".resources.json", ".tasks.json")) or not f.is_file()):
+                    continue
+                real = f.resolve()
+                if real in listed or real_folder not in real.parents or output in real.parents:
+                    continue
+                listed.add(real)
+                info = f.stat()
+                page.mtime = max(page.mtime, info.st_mtime)
+                terms.append(rel.as_posix())
+                rows.append(f'<tr><td><a class="file" href="{attr(file_url(f))}">{esc(rel.as_posix())}</a></td>'
+                            f'<td>{info.st_size:,}</td><td>{datetime.date.fromtimestamp(info.st_mtime)}</td></tr>')
+            if rows:
+                parts.append(f'<h2>{esc(folder.name)}</h2><table><thead><tr><th>File</th><th>Bytes</th>'
+                             f'<th>Updated</th></tr></thead><tbody>{"".join(rows)}</tbody></table>')
+        page.first = (f"{len(terms)} files in the tracked folders." if terms else
+                      "New files in the tracked folders will appear here after a rebuild.")
+        page.body = f"<p>{page.first}</p>" + "".join(parts)
+        page.text = " ".join(terms)
+        self.site.add_page(page)
+        self.resource_pages.append(page)
+
     def resource_pages_build(self) -> None:
+        listed = set()
         files = sorted(RESOURCES_DIR.glob("*.resources.json")) if RESOURCES_DIR and RESOURCES_DIR.is_dir() else []
         for path in files:
             d = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -1174,6 +1222,14 @@ class Builder:
             if d.get("format") not in ("resources", "mrmak-resources"):
                 print(f"warning: {path.name}: unknown format {d.get('format')!r}, reading it anyway")
             stem = path.name[: -len(".resources.json")]
+            if TRACKED_DIRS and stem == "_files":
+                raise SystemExit("The name _files is reserved for tracked resources.")
+            if TRACKED_DIRS:
+                for a in d.get("assets", []):
+                    for field, root in (("sources", "sourceRoot"), ("game", "gameRoot")):
+                        for item in a.get(field, []):
+                            if "*" not in item:
+                                listed.add((Path(d.get(root) or ROOT) / item.removeprefix("res://")).resolve())
             page = Page(f"resources/{stem}.json", path, "resources")
             page.out = f"resources/{stem}.html"
             page.cat = RESOURCES_CAT
@@ -1194,6 +1250,7 @@ class Builder:
             page.order = (0, 0, page.name.lower())
             self.site.add_page(page)
             self.resource_pages.append(page)
+        self.tracked_resources(listed)
         for tasks in TASK_FILES:
             if not tasks.exists():
                 print(f"warning: tasks file not found: {tasks}")
@@ -1366,7 +1423,7 @@ class Builder:
                  f'{" class=\"cur\"" if page is None and out == "index.html" else ""}>Main page</a></li></ul>')
         for key, name in CATEGORIES:
             pages = self.cat_pages(key)
-            if not pages:
+            if not pages or key == NOTICES_CAT:
                 continue
             is_cur = page is not None and page.cat == key
             top = [p for p in pages if not p.sub]
@@ -1453,7 +1510,9 @@ class Builder:
         crumbs = (f'<div class="crumbs"><a href="{rel_url(page.out, "index.html")}">Main page</a> &rsaquo; '
                   f'<a href="{rel_url(page.out, f"category/{CAT_SLUG[page.cat]}.html")}">{esc(CAT_NAME[page.cat])}</a></div>')
         date = datetime.date.fromtimestamp(page.mtime).isoformat()
-        if SHOW_SOURCE:
+        if not page.mtime:
+            meta = ""
+        elif SHOW_SOURCE and page.real:
             meta = (f'<p class="meta">Source: <a class="file" href="{attr(page.source_url)}">{esc(page.source_label)}</a>'
                     f' (edit the {"Markdown" if page.kind == "md" else "JSON"} there). Last changed {date}.</p>')
         else:
@@ -1464,7 +1523,8 @@ class Builder:
         if srcs:
             items = "".join(f'<li><a href="{rel_url(page.out, p.out)}">{esc(p.name)}</a></li>' for p in srcs)
             bl = f'<section class="backlinks"><h2>What links here</h2><ul>{items}</ul></section>'
-        return (f'<article>{crumbs}<h1 class="title">{esc(page.title)}</h1>'
+        kind = "notice" if page.notice else page.kind
+        return (f'<article data-wiki-kind="{kind}">{crumbs}<h1 class="title">{esc(page.title)}</h1>'
                 f'{meta}{self.toc(page)}<div class="body">{page.body}</div>{bl}</article>')
 
     def box(self, key: str, from_out: str, link_title: bool = True) -> str:
@@ -1545,6 +1605,8 @@ class Builder:
     def build_search_index(self) -> bytes:
         entries = []
         for p in sorted(self.site.pages.values(), key=lambda p: (p.cat, p.order)):
+            if p.notice:
+                continue
             hs = [[h[2][:90], h[1]] for h in p.headings[:300]]
             text = p.text if p.title == p.name else p.title + ". " + p.text
             entries.append({"t": p.name, "u": p.out, "c": CAT_NAME[p.cat], "h": hs, "x": text[:5000]})
@@ -1561,7 +1623,7 @@ class Builder:
             self.files[page.out] = self.wrap(page.out, page.title, self.article(page), page)
         self.build_extra_pages()
         self.files["wiki.css"] = asset("wiki.css")
-        self.files["wiki.js"] = asset("wiki.js")
+        self.files["wiki.js"] = asset("wiki.js") + b"\n" + asset("reader.js")
         self.files["search-index.js"] = self.build_search_index()
 
     def anchor_problems(self) -> list[tuple[str, str, str]]:
@@ -1662,6 +1724,7 @@ def main() -> int:
     ap.add_argument("--config", type=Path, required=True, help="path to wiki.config.json")
     ap.add_argument("--out", type=Path, default=None, help="output folder (default: the config's out, else wiki beside it)")
     ap.add_argument("--check", action="store_true", help="report pages out of date; write nothing")
+    ap.add_argument("--page-source", help="Resolve a published article to Markdown without building")
     args = ap.parse_args()
     if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -1671,6 +1734,11 @@ def main() -> int:
         return 2
     configure(json.loads(config.read_text(encoding="utf-8-sig")), config.parent)
     b = Builder(args.out.resolve() if args.out else DEFAULT_OUT)
+    if args.page_source:
+        b.discover()
+        page = next((p for p in b.site.pages.values() if p.out == args.page_source and not p.notice), None)
+        print(json.dumps(str(page.real) if page else None))
+        return 0
     b.build()
     if not args.check:
         summary(b)

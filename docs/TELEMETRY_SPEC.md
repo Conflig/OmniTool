@@ -27,7 +27,11 @@ Every watcher in `src/main/telemetry/` implements verified schemas inspected dir
   - Reply speed: `output_tokens / ((lastBlockTs - apiRequestTs) / 1000)`.
 - **Model Detection:** Read `message.model` from the latest `assistant` line, overridden by any newer `attachment` line where `attachment.type === "model"` (`attachment.identity.modelId`).
 
-### Zero-Cost 5h / 7d Quotas
+### Claude Desktop account and usage
+
+The current Desktop profile supplies lastKnownAccountUuid and lastActiveOrgUuid from config.json. The reader matches non-archived records in claude-code-sessions under that pair to local transcript IDs. A profile that cannot be read yields no chats. The newest valid sample for that organization in plan-usage-history.json supplies the five-hour and weekly percentages. Timestamps are milliseconds. No reset time is inferred. Desktop data takes precedence even if the CLI has a fresher reading under a different login.
+
+### CLI usage when there is no Claude Desktop profile
 - File: `<claudeDir>/state/plan-limits.json` (written atomically by `statusline.js`)
 - Schema:
   ```json
@@ -38,9 +42,9 @@ Every watcher in `src/main/telemetry/` implements verified schemas inspected dir
   }
   ```
 - The status line only runs in Claude Code chats in a terminal, and only after a message, so the file can be hours old when you use the Claude desktop app. The Usage tab shows when each reading was taken (`at`, else the file's write time) and warns after 15 minutes (Codex: 15 minutes; Antigravity: 5 minutes).
-- A window whose `resets_at` has passed since the reading counts as 0% and says "reset, no newer reading yet" (`src/main/telemetry/quotaWindows.ts`, all three vendors). **Refresh Quotas Now** waits for `agy usage --json`; It also asks Claude and Codex, see the next two points.
+- After a known reset, the window stays unavailable until a newer reading arrives. Refresh Quotas Now reads Desktop history again and asks the configured CLI helpers. It skips the Claude CLI probe when a Desktop profile exists.
 - **Asking the Codex CLI (v1.0.18, `src/main/telemetry/codexUsageProbe.ts`).** OmniTool starts its own `codex app-server` over stdio, sends `initialize`, `initialized`, then the JSON-RPC request `account/rateLimits/read`, and stops the process after the answer (`result.rateLimits.primary|secondary` with `usedPercent`, `windowDurationMins`, `resetsAt`, plus `planType`). It takes about 1-2 seconds and costs no usage. It runs when the newest reading is older than 5 minutes and on **Refresh Quotas Now**. The newer of this answer and the chat logs is shown. This is a separate process: Codex Desktop's own socket is still never touched.
-- **Asking the Claude CLI (v1.0.18, `src/main/telemetry/claudeUsageProbe.ts`).** The CLI has no usage command, but `claude -p "<text>" --model haiku --output-format stream-json --verbose --no-session-persistence --strict-mcp-config --tools "" --system-prompt "<text>"` prints a line `{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.65,"resetsAt":<unix s>},"seven_day":{...}}}}`. `utilization` is 0-1. One call takes about 4 seconds and a few thousand Haiku tokens. OmniTool runs it in its own temp folder (so it is not a chat of any project) when the newest reading is older than 10 minutes: once after start, then at most every 10 minutes while a Claude chat is working or changed in the last 10 minutes, and on **Refresh Quotas Now**. The newer of this answer and `plan-limits.json` is shown.
+- **Asking the Claude CLI (CLI-only fallback, `src/main/telemetry/claudeUsageProbe.ts`).** The CLI has no usage command, but `claude -p "<text>" --model haiku --output-format stream-json --verbose --no-session-persistence --strict-mcp-config --tools "" --system-prompt "<text>"` prints a line `{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.65,"resetsAt":<unix s>},"seven_day":{...}}}}`. `utilization` is 0-1. One call takes about 4 seconds and a few thousand Haiku tokens. OmniTool runs it in its own temp folder (so it is not a chat of any project) when the newest reading is older than 10 minutes: once after start, then at most every 10 minutes while a Claude chat is working or changed in the last 10 minutes, and on **Refresh Quotas Now**. The newer of this answer and `plan-limits.json` is shown.
 
 ---
 
@@ -60,7 +64,11 @@ Rather than hardcoding `state_5.sqlite` or `thread_history_1.sqlite`, OmniTool s
 - Deduplicates `token_usage_record` by `(thread_id, response_id)` to compute rolling mid-turn `tok/s` and `TPM` (honestly labeled `rolling avg` in the UI).
 - Reads `event_msg` `item_completed` (`item.type === "Reasoning"` -> `summary_text`) when supplied; when encrypted/empty, displays live structured `commandExecution` and `fileChange` activity from `thread_items`.
 
-### Zero-Cost 5h / 7d Quotas
+### Claude Desktop account and usage
+
+The current Desktop profile supplies lastKnownAccountUuid and lastActiveOrgUuid from config.json. The reader matches non-archived records in claude-code-sessions under that pair to local transcript IDs. A profile that cannot be read yields no chats. The newest valid sample for that organization in plan-usage-history.json supplies the five-hour and weekly percentages. Timestamps are milliseconds. No reset time is inferred. Desktop data takes precedence even if the CLI has a fresher reading under a different login.
+
+### CLI usage when there is no Claude Desktop profile
 - Extracted from the latest `event_msg` (`payload.type === "token_count"`) `rate_limits` object:
   - `primary`: `{ used_percent, window_minutes: 300, resets_at }`
   - `secondary`: `{ used_percent, window_minutes: 10080, resets_at }`
@@ -129,11 +137,11 @@ CLI-injected text (system reminders, slash command echoes, AGENTS.md injection) 
 ### Limits per agent
 | Figure | Claude | Codex | Antigravity |
 |---|---|---|---|
-| 5-hour / weekly plan | `~/.claude/state/plan-limits.json` (`five_hour`, `seven_day`) | rollout `token_count.rate_limits` (`primary`, `secondary`) | `agy usage --json`, the pool of the chat's model (Gemini, or Claude/GPT) |
+| 5-hour / weekly plan | Claude Desktop organization history or Claude CLI fallback | rollout `token_count.rate_limits` (`primary`, `secondary`) | `agy usage --json`, the pool of the chat's model (Gemini, or Claude/GPT) |
 | Context fill | last reply's `input + cache_creation + cache_read`; window 200k, 1M once the chat passed 200k (estimated) | last `token_count.info.last_token_usage.input_tokens` / `model_context_window` | `gen_metadata` context used / max, else the last planner response's tokens |
 
 A window marked unavailable, or not recorded, is shown as **unknown**; nothing is guessed. A window
-whose reset time has passed counts as 0%. The core's black hole uses the highest 5-hour share among
+whose reset time has passed is unavailable. The core's black hole uses the highest 5-hour share among
 working agents; each crystal has its own context arc and dark disc.
 
 ### Computer dials (`mindVitals.ts`, `hub:mind:vitals`)

@@ -2,9 +2,15 @@
 
 OmniTool is one window for your projects and your AI coding helpers. You pick a project at the top, and OmniTool shows its chats, its wiki, its docs and a live "Mind" view of what the helpers are doing.
 
-OmniTool does **not** think for you. It has no AI inside, no account and no API key of its own. It opens the **real apps** you already use, signed in with **your own accounts**, and docks them inside its split view. It also reads the helpers' log files on your PC (read-only) to show your chats, the Mind view and your usage limits.
+OmniTool uses the apps you already have and the accounts you sign in with. It docks them inside its split view and reads local activity logs to show your chats, the Mind view and your usage limits. The optional wiki editor uses your Claude Code account to preview revisions with Sonnet.
 
 That is why you need **at least one** of the three helpers installed and used once.
+
+## Pin OmniTool to the Windows taskbar
+
+Run **OmniTool-Setup** and open **OmniTool** from Start. Right-click that Start menu entry and choose **Pin to taskbar**. If the old pin is broken, unpin it first.
+
+The portable download runs from a temporary folder. Keep the download for occasional use. A pin created from its running window can stop working after a restart.
 
 ## The three helpers
 
@@ -33,7 +39,7 @@ OmniTool still opens. The **Setup check** screen shows which helpers it found an
 
 ## Optional: Python
 
-The **Rebuild wiki** button needs Python 3. Everything else works without it. See [Python](PYTHON.md).
+Install [Python](PYTHON.md) to rebuild the wiki or review a wiki article. Reading the wiki works without it.
 
 ## Something wrong?
 

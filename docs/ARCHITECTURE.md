@@ -6,7 +6,7 @@ Multi-agent developer wrappers usually fail when they embed CLI tools inside `no
 
 **OmniTool** takes a cleaner, native-first approach:
 
-1. **OmniTool owns project switching, visual documentation (`docs/Workspace Board.html`), 3D multi-agent **Project Mind** visualization, global & per-project skills syncing, cross-agent handoffs, taskbar/toast notifications, and strictly read-only telemetry.**
+1. **OmniTool owns project switching, the generated wiki, 3D multi-agent **Project Mind** visualization, global & per-project skills syncing, cross-agent handoffs, taskbar/toast notifications, and strictly read-only telemetry.**
 2. **Your real installed desktop apps own chat rendering, OAuth sign-in, diffs, and permissions—docked seamlessly into OmniTool's right-hand split slot:**
    - **Claude Desktop** (`claude://` deep links)
    - **Codex Desktop / ChatGPT.exe** (`codex://` deep links)
@@ -22,7 +22,7 @@ Multi-agent developer wrappers usually fail when they embed CLI tools inside `no
 | Filtered Project Chats | Tabs: Wiki | Project Mind | Quotas | AGENTS |
 | [+ Claude][+Codex][+Agy]                                                          |
 |                        |  +-------------------------+--------------------------+  |
-| - Click any chat row   |  | Workspace Board.html    | Native Desktop App Dock  |  |
+| - Click any chat row   |  | wiki/index.html         | Native Desktop App Dock  |  |
 |   -> opens & docks     |  | (live theme + inlined   | (Win32 GWLP_HWNDPARENT   |  |
 |   exact chat in app    |  | images + clickable      | + DPI SetWindowPos +     |  |
 | - ⇄ Handoff | ✎ Rename |  | file links) OR 3D Mind  | DWM shadow alignment)    |  |
@@ -32,7 +32,7 @@ Multi-agent developer wrappers usually fail when they embed CLI tools inside `no
            | Read-Only Watchers           | Read-Only node:sqlite     | Read-Only SQLite + CLI
    ~/.claude/sessions/*.json      ~/.codex/state_*.sqlite     ~/.gemini/antigravity/
    ~/.claude/projects/**/*.jsonl  ~/.codex/thread_history_*   ~/.gemini/antigravity-cli/
-   ~/.claude/state/plan-limits    ~/.codex/sessions/**/rollout agy usage --json
+   Claude Desktop usage history    ~/.codex/sessions/**/rollout agy usage --json
 ```
 
 ---
@@ -45,23 +45,30 @@ Runs on Node.js 24 inside Electron 45.7:
 - **`projectPaths.ts`** (no Electron imports): project roots (`rootPath`, `workDir`, `linkedFolders`), the `resolveInsideRoots` real-path guard, `omnitool-file:` URL ↔ path mapping, MIME types, OmniTool repo walk-up (used for the projects-root suggestion and the OmniTool skills folder).
 - **`globalSkills.ts`** (no Electron imports): per-skill junctions from OmniTool's `.claude/skills` and `<projectsRoot>/Global skills` into `<claude config dir>/skills` and `~/.agents/skills`; dry-run check, conflict report and confirmed repoint, dangling-link cleanup. Never replaces the skills folders.
 - **`wikiProtocol.ts`**: privileged `omnitool-file:` scheme (standard, secure, fetch). Serves files only inside the active project's allowed roots with explicit MIME types and `no-store`, injects a small navigation bridge into HTML responses (reports location, routes non-HTML / `file:` / http links to OmniTool), and watches `wiki/` (debounced) for live reload. `index.ts` adds `will-frame-navigate` / `setWindowOpenHandler` guards so frames can only navigate to wiki HTML.
-- **`configStore.ts`**: Resolves local config across portable-safe locations (`PORTABLE_EXECUTABLE_DIR/.hub/config.local.json`, repo `.hub/config.local.json`, or `%APPDATA%/OmniTool/config.local.json`), auto-heals stale MSIX protocol flags on startup, inlines local `Workspace Board.html` images as `data:` URIs in memory, writes `.hub/handoffs/` briefs into the project folder (never the work folder), resolves AGENTS.md (project folder, else work folder) and the wiki, scaffolds starter docs and `wiki.config.json`, fills new config fields in memory for old configs, and syncs per-project skills in the work folder.
+- **`configStore.ts`**: Resolves local config across portable-safe locations (`PORTABLE_EXECUTABLE_DIR/.hub/config.local.json`, repo `.hub/config.local.json`, or `%APPDATA%/OmniTool/config.local.json`), auto-heals stale MSIX protocol flags on startup, writes `.hub/handoffs/` briefs into the project folder (never the work folder), resolves AGENTS.md (project folder, else work folder) and the wiki, scaffolds starter docs and `wiki.config.json`, fills new config fields in memory for old configs, and syncs per-project skills in the work folder.
 - **`desktopDockManager.ts`**: Spawns a single persistent C# Win32 helper (`OmniToolWinDock`) using `user32.dll`, `dwmapi.dll`, and `UIAutomationClient`. Uses owned windows (`GWLP_HWNDPARENT`) + `screen.dipToScreenRect` + DWM extended frame compensation to align real Claude, Codex, and Antigravity desktop windows pixel-flush inside OmniTool's right split slot, parking/releasing them cleanly on modal open or app exit. Also powers `SELECT_CHAT` and `SET_AGY_PROJECT`.
 - **`agentLauncher.ts`**: Dispatches `claude://` and `codex://` deep links (always in the project's work folder), automatically registers brand-new projects in Antigravity via `agy --new-project` when absent, and coordinates docking + exact chat selection.
 - **`notificationManager.ts`**: Loads real multi-resolution `.ico` icons (`resources/icons/{idle,working,reply,asking}.ico`) and 16×16 overlay badges, updating the Windows taskbar icon color live, flashing the frame, and firing clickable Windows toast notifications on new replies or `waiting` prompts.
 - **`telemetry/mindFeed.ts`, `mindTrail.ts`, `mindVitals.ts`**: the Mind tab's data, served on `hub:mind:snapshot` / `hub:mind:vitals` only while the tab asks: every agent of the active project (and its helpers) with its steps read incrementally from its transcript, its plan windows and context fill, and the CPU/GPU/RAM dials. See `docs/TELEMETRY_SPEC.md` section 4.
 - **`usageNotes.ts`** + **`telemetry/usageStops.ts`** (no Electron imports): usage-limit stops of the active project's chats -> "unfinished work" notes in `<rootPath>/docs/unfinished/`, removal when the chat finishes, Done ✓ (`hub:unfinished:done`), the 90% early warning, and a wiki rebuild after each change (`rebuildProjectWiki`, one build per project at a time). See `docs/TELEMETRY_SPEC.md` section 5.
 - **`configMerge.ts`** (no Electron imports): `saveHubConfig` merges with the file on disk before writing, so projects added to `config.local.json` from outside while OmniTool runs are kept; projects removed in the app stay removed.
-- **`telemetry/telemetryEngine.ts`**: Polls lightweight read-only metadata every 2.2s (and `agy usage --json` every 90s), merges custom chat renames & hidden filters from `config.local.json`, and checks `Workspace Board.html` / `AGENTS.md` mtimes for live auto-refresh.
+- **`telemetry/telemetryEngine.ts`**: Polls lightweight read-only metadata every 2.2s (and `agy usage --json` every 90s), merges custom chat renames & hidden filters from `config.local.json`, and supplies account-scoped chat and quota snapshots to the UI.
 
 ### Preload Bridge (`src/preload/index.ts`)
 Exposes a minimal, strongly-typed `window.omniTool` API via `contextBridge.exposeInMainWorld` with `contextIsolation: true`.
 
 ### Renderer (`src/renderer/src/`)
 Pure React 19 + TypeScript + self-contained CSS custom properties (`themes.css`):
-- **`App.tsx`**: Project switcher, **New / Add Project** (named folder under the projects root, or any existing folder), **⚙ Project** settings (work folder, linked folders), Wiki tab (own back/forward stack, Home, Open in browser, Rebuild wiki), sidebar chat list with inline rename/remove/handoff & unread/needs-input badges, live-themed `Workspace Board.html` iframe with clickable relative file links, `Usage & Quotas`, `AGENTS.md` editor, Desktop Dock bar, and Setup & Paths modal.
+- **`App.tsx`**: Project switcher, **New / Add Project** (named folder under the projects root, or any existing folder), **⚙ Project** settings (work folder, linked folders), Wiki tab (own back/forward stack, Home, Open in browser, Rebuild wiki), sidebar chat list with inline rename/remove/handoff & unread/needs-input badges, live-themed wiki iframe with clickable relative file links, `Usage & Quotas`, `AGENTS.md` editor, Desktop Dock bar, and Setup & Paths modal.
 - **`components/ProjectMindView.tsx`** + **`components/mind/`**: the Mind tab. `graph.ts` (the map: agents as collaborators, shared file tree, clusters, stages), `renderer.ts` (canvas: core, crystals, strands, traces, thoughts per agent, limit marks, file tree / web shapes), `constellation.ts`, `stages.ts`, `archive.ts`, `web.ts`, `memory.ts`, `tone.ts` (Vista aurora green) and `mindLive.ts` (active-only rules: `LIVE_WINDOW_MS` 60 s with a 15 s fade, resting agents, agent colours, core mood). Settings live in `HubConfig.mind`. Ported from MIT code, see `THIRD_PARTY_NOTICES.md`.
 - **`utils/wikiTheme.ts`**: the wiki colours for each theme, posted to the Wiki frame (`omnitool-theme`) when the page says `omnitool-wiki-ready` and on every theme change.
+
+## Wiki publishing and review
+
+- [Reader pages and Resources](features/wiki-publishing.md) use the Python builder with explicit Markdown selection and asset discovery. The packaged builder is a fallback when the repo is unavailable.
+- [Reading position](features/wiki-reading.md) uses local storage in the renderer and in the wiki frame. Main validates the selected page before restoring it.
+- [Sonnet review](features/wiki-review.md) connects the Wiki toolbar to a preview dialog, typed preload methods and the main process. Only main can resolve and write the article.
+- [Feature records](features/feature-records.md) connect the [project plan](PLAN.md) to individual Markdown files and this system overview. The shared agent rules and project scaffolding carry the workflow.
 
 ## First start, Setup check and the Getting started guide
 
@@ -96,3 +103,11 @@ Pure React 19 + TypeScript + self-contained CSS custom properties (`themes.css`)
   follows `remoteControlAtStartup` in Claude's `settings.json`; Antigravity's app has its own setting; Codex is
   paired once in the ChatGPT app (Settings > Connections). Setup check shows these read-only; OmniTool never
   changes agent settings and never touches Codex's app-server.
+
+## Project safety, chats and release checks
+
+- [Project safety](features/project-safety.md) connects the project picker and rules editor to main-process file guards, configMerge and projectSkills.
+- [Chat lists](features/chat-lists.md) use per-project order in the renderer. The telemetry engine filters transcripts by folder and Claude Desktop identity before supplying chat rows, Mind and notifications.
+- [Usage readings](features/usage-readings.md) join the active profile to Desktop organization history. Watchers use the bounded JSONL cache and mindContext. Quota windows communicate availability and age to the renderer.
+- [Desktop compatibility](features/desktop-compatibility.md) connects Setup check to resolveEnvironment and integrationHealth. The launcher handles native links, docking and terminal arguments.
+- [Windows distribution](features/windows-release.md) uses electron-builder with a shared app ID for the per-user installer and the running Electron app. Both distributions include the guide and wiki compiler.

@@ -1,4 +1,5 @@
 import type {
+  IntegrationCheck,
   DiscoveredEnvironment,
   DockStatus,
   EmbedBoundsPayload,
@@ -14,6 +15,8 @@ import type {
   MindVitalsReading,
   ProjectDocsPayload,
   TelemetrySnapshot,
+  WikiArticle,
+  WikiProposal,
   VendorId
 } from '../shared/types';
 
@@ -33,6 +36,7 @@ export interface OmniToolBridge {
     environment: DiscoveredEnvironment;
     telemetry: TelemetrySnapshot;
   }>;
+  checkHealth: (confirm?: { vendor: VendorId; version: string }) => Promise<IntegrationCheck[]>;
   discoverEnvironment: () => Promise<DiscoveredEnvironment>;
   saveConfig: (cfg: HubConfig) => Promise<{ config: HubConfig; configPath: string; telemetry: TelemetrySnapshot }>;
   pickFolder: (title?: string) => Promise<string | null>;
@@ -50,7 +54,8 @@ export interface OmniToolBridge {
   readDocs: (projectId: string) => Promise<ProjectDocsPayload | null>;
   saveDocFile: (payload: {
     projectId: string;
-    target: 'overview' | 'agents' | 'board';
+    file: string;
+    original: string;
     content: string;
   }) => Promise<ProjectDocsPayload>;
   linkGlobalSkills: (payload: {
@@ -60,6 +65,10 @@ export interface OmniToolBridge {
     dryRun?: boolean;
   }) => Promise<GlobalSkillsReport>;
   openWikiLink: (href: string) => Promise<{ ok: boolean; message: string }>;
+  restoreWikiPage: (id: string, href: string) => Promise<string | null>;
+  wikiArticle: (id: string, href: string) => Promise<WikiArticle>;
+  previewWikiPage: (article: WikiArticle) => Promise<WikiProposal>;
+  applyWikiPage: (article: WikiArticle, draft: string) => Promise<{ ok: boolean; output: string }>;
   rebuildWiki: (projectId: string) => Promise<{ ok: boolean; output: string; docs: ProjectDocsPayload | null }>;
   openWikiInBrowser: (href: string) => Promise<{ ok: boolean; message: string }>;
   /** Removes one of OmniTool's own unfinished-work notes (Done ✓) and rebuilds the wiki. */
@@ -82,7 +91,6 @@ export interface OmniToolBridge {
   agentStartReport: () => Promise<AgentStartReport>;
   onAgentsStarted: (cb: (report: AgentStartReport) => void) => () => void;
   openPathInExplorer: (targetPath: string) => Promise<void>;
-  openDocLink: (payload: { projectRoot: string; href: string }) => Promise<{ ok: boolean; message: string }>;
   testNotification: () => Promise<{ ok: boolean }>;
   onAlertOpen: (cb: (ev: { vendor: VendorId; sessionId: string; title: string }) => void) => () => void;
   onDocsUpdated: (cb: (docs: ProjectDocsPayload) => void) => () => void;

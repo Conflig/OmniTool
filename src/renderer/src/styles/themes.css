@@ -1536,7 +1536,19 @@ button, select, input, textarea {
 .md-body pre code { background: transparent; padding: 0; }
 
 /* Wiki tab + project folder quick buttons */
-.wiki-toolbar { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; min-width: 0; }
+.wiki-toolbar { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; min-width: 0; flex-wrap: wrap; }
+.wiki-review.modal-panel { width: min(1100px, 92vw); margin: auto; color: var(--text-primary); }
+.wiki-review::backdrop { background: rgba(3, 7, 14, .78); }
+.wiki-review p, .wiki-review li { margin: 8px 0; font-size: 13px; line-height: 1.5; }
+.wiki-review ul { padding-left: 18px; }
+.wiki-review [role="alert"] { color: var(--accent-claude); white-space: pre-wrap; overflow-wrap: anywhere; }
+.review-path { display: block; color: var(--text-secondary); overflow-wrap: anywhere; margin: 6px 0; }
+.review-checks { border-left: 3px solid var(--accent-claude); padding: 6px 12px; margin: 12px 0; }
+.review-compare { display: flex; gap: 16px; margin: 16px 0; }
+.review-compare section { flex: 1; min-width: 0; }
+.review-compare pre { padding: 12px; margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; height: 39vh; overflow: auto; background: var(--bg-card-inner); border: 1px solid var(--border-bevel); font: 13px/1.55 Consolas, monospace; }
+.review-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.review-actions button + button { font-weight: bold; border-color: var(--accent-claude); }
 .wiki-toolbar .wiki-location {
   flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-family: Consolas, monospace; font-size: 11.5px; color: var(--text-secondary);
@@ -2271,3 +2283,12 @@ button, select, input, textarea {
 }
 .usage-alert.vendor-codex { border-color: var(--accent-codex); }
 .usage-alert.vendor-antigravity { border-color: var(--accent-agy); }
+
+.setup-check .health-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  font-size: 13px;
+}

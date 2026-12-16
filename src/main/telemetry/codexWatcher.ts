@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { ActiveWorkerDetail, QuotaWindow, SessionSummary } from '../../shared/types';
 import { findLatestVersionedSqlite } from '../resolveEnvironment';
 import { pathsMatchAnyRoot } from '../projectPaths';
+import { mindContext } from './mindTrail';
 import { readRecentCompleteJsonlLines } from './jsonlTail';
 
 export interface CodexWatchResult {
@@ -62,7 +63,7 @@ export function pollCodexTelemetry(codexDataDir: string | null, projectRoots: st
     if (historyDb) {
       try {
         const activeRows = historyDb.prepare(
-          `SELECT thread_id FROM thread_turns WHERE status = 'inProgress' OR completed_at IS NULL LIMIT 50`
+          `SELECT thread_id FROM thread_turns WHERE status = 'inProgress' OR completed_at IS NULL`
         ).all() as Array<{ thread_id: string }>;
         for (const r of activeRows) {
           if (r.thread_id) inProgressTurnThreads.add(r.thread_id);
@@ -106,15 +107,19 @@ export function pollCodexTelemetry(codexDataDir: string | null, projectRoots: st
     let threadRows: Array<Record<string, any>> = [];
     try {
       threadRows = stateDb.prepare(
-        `SELECT * FROM threads ORDER BY updated_at DESC LIMIT 40`
+        `SELECT id, cwd, updated_at, rollout_path, title, model FROM threads ORDER BY updated_at DESC`
       ).all() as Array<Record<string, any>>;
     } catch {}
 
     let newestQuotaTs = 0;
 
+    let recent = 0;
     for (const row of threadRows) {
       const threadId = String(row.id || '');
       const cwd = String(row.cwd || '');
+      // Include recent global logs for account limits, then skip unrelated projects before any I/O.
+      const matched = pathsMatchAnyRoot(cwd, projectRoots);
+      if (recent++ >= 12 && !matched) continue;
       const rolloutPath = typeof row.rollout_path === 'string' ? row.rollout_path : '';
       const rawUpdated = row.updated_at;
       const updatedMs = typeof rawUpdated === 'number'
@@ -130,7 +135,6 @@ export function pollCodexTelemetry(codexDataDir: string | null, projectRoots: st
       let effort = 'high';
       let reasoningText = '';
       let firstUserPrompt = '';
-      let contextWindow = 258400;
       let totalIn = 0;
       let totalOut = 0;
       let totalReasoning = 0;
@@ -181,7 +185,6 @@ export function pollCodexTelemetry(codexDataDir: string | null, projectRoots: st
             }
           }
           if (p.type === 'token_count') {
-            if (p.info?.model_context_window) contextWindow = Number(p.info.model_context_window);
             if (p.info?.total_token_usage) {
               const tu = p.info.total_token_usage;
               totalIn = Number(tu.input_tokens || 0);
@@ -196,7 +199,7 @@ export function pollCodexTelemetry(codexDataDir: string | null, projectRoots: st
                 totalTokens: Number(p.info.last_token_usage.total_tokens || 0)
               });
             }
-            if (p.rate_limits && recTs >= newestQuotaTs) {
+            if ((p.rate_limits?.primary || p.rate_limits?.secondary) && recTs >= newestQuotaTs) {
               newestQuotaTs = recTs;
               const rl = p.rate_limits;
               const prim = rl.primary;
@@ -226,7 +229,7 @@ export function pollCodexTelemetry(codexDataDir: string | null, projectRoots: st
       if (modelId === 'codex-auto-review') workerRole = 'guardian';
 
       // Filter project-scoped sessions & workers strictly to the project folder or its work folder
-      if (projectRoots.length === 0 || !pathsMatchAnyRoot(cwd, projectRoots)) {
+      if (!matched) {
         continue;
       }
 
@@ -267,6 +270,7 @@ export function pollCodexTelemetry(codexDataDir: string | null, projectRoots: st
       });
 
       if (isWorking || Date.now() - updatedMs < 15 * 60 * 1000) {
+        const context = mindContext(lines, 'codex');
         workers.push({
           id: threadId,
           vendor: 'codex',
@@ -285,8 +289,8 @@ export function pollCodexTelemetry(codexDataDir: string | null, projectRoots: st
           outputTokens: totalOut,
           thinkingTokens: totalReasoning,
           cachedTokens: totalCached,
-          contextUsed: totalIn,
-          contextMax: contextWindow,
+          contextUsed: context?.used ?? null,
+          contextMax: context?.window ?? null,
           thinkingText: reasoningText || `Encrypted Codex reasoning — live SQLite item feed: ${activity}`,
           thinkingSource: reasoningText ? 'summarized' : 'encrypted-fallback',
           currentToolOrFile: activity,
@@ -301,5 +305,5 @@ export function pollCodexTelemetry(codexDataDir: string | null, projectRoots: st
     try { stateDb?.close(); } catch {}
   }
 
-  return { sessions: sessions.slice(0, 25), workers, quota };
+  return { sessions, workers, quota };
 }

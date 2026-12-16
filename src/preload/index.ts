@@ -7,11 +7,13 @@ import type {
   LaunchRequest,
   ProjectDocsPayload,
   TelemetrySnapshot,
+  WikiArticle,
   VendorId
 } from '../shared/types';
 
 const omniToolApi = {
   init: () => ipcRenderer.invoke('hub:init'),
+  checkHealth: (confirm?: { vendor: VendorId; version: string }) => ipcRenderer.invoke('hub:health', confirm),
   discoverEnvironment: () => ipcRenderer.invoke('hub:env:discover'),
   saveConfig: (cfg: HubConfig) => ipcRenderer.invoke('hub:config:save', cfg),
   pickFolder: (title?: string) => ipcRenderer.invoke('hub:dialog:pickFolder', title),
@@ -25,11 +27,15 @@ const omniToolApi = {
   syncProjectSkills: (projectId: string) => ipcRenderer.invoke('hub:project:syncSkills', projectId),
   handoffSession: (req: HandoffRequest) => ipcRenderer.invoke('hub:session:handoff', req),
   readDocs: (projectId: string) => ipcRenderer.invoke('hub:docs:read', projectId),
-  saveDocFile: (payload: { projectId: string; target: 'overview' | 'agents' | 'board'; content: string }) =>
+  saveDocFile: (payload: { projectId: string; file: string; original: string; content: string }) =>
     ipcRenderer.invoke('hub:docs:saveFile', payload),
   linkGlobalSkills: (payload: { globalSkillsDir?: string; projectsRoot?: string; repoint?: boolean; dryRun?: boolean }) =>
     ipcRenderer.invoke('hub:skills:link', payload),
   openWikiLink: (href: string) => ipcRenderer.invoke('hub:wiki:openLink', href),
+  restoreWikiPage: (id: string, href: string) => ipcRenderer.invoke('hub:wiki:restore', id, href),
+  wikiArticle: (id: string, href: string) => ipcRenderer.invoke('hub:wiki:article', id, href),
+  previewWikiPage: (article: WikiArticle) => ipcRenderer.invoke('hub:wiki:preview', article),
+  applyWikiPage: (article: WikiArticle, draft: string) => ipcRenderer.invoke('hub:wiki:apply', article, draft),
   rebuildWiki: (projectId: string) => ipcRenderer.invoke('hub:wiki:rebuild', projectId),
   openWikiInBrowser: (href: string) => ipcRenderer.invoke('hub:wiki:openInBrowser', href),
   dismissUnfinishedNote: (payload: { projectId: string; fileName: string }) => ipcRenderer.invoke('hub:unfinished:done', payload),
@@ -64,7 +70,6 @@ const omniToolApi = {
     return () => ipcRenderer.removeListener('hub:agents:started', handler);
   },
   openPathInExplorer: (targetPath: string) => ipcRenderer.invoke('hub:shell:openPath', targetPath),
-  openDocLink: (payload: { projectRoot: string; href: string }) => ipcRenderer.invoke('hub:shell:openDocLink', payload),
   testNotification: () => ipcRenderer.invoke('hub:notifications:test'),
   onAlertOpen: (cb: (ev: { vendor: VendorId; sessionId: string; title: string }) => void) => {
     const handler = (_e: unknown, ev: { vendor: VendorId; sessionId: string; title: string }) => cb(ev);

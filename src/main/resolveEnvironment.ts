@@ -1,7 +1,10 @@
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { checkTable, classify, readBaseline, recordChecks, type Versions } from './integrationHealth';
+import { readClaudeScope } from './claudeDesktopSessions';
+import type { HubConfig, VendorId } from '../shared/types';
 import { DatabaseSync } from 'node:sqlite';
 import { app } from 'electron';
 import type { DiscoveredEnvironment } from '../shared/types';
@@ -39,9 +42,12 @@ export function resolveOmniToolSkillsDir(): string | null {
 /** <repo>/.claude/skills/workspace-wiki (wiki builder + config template), when present. */
 export function resolveWorkspaceWikiSkillDir(): string | null {
   const skills = resolveOmniToolSkillsDir();
-  if (!skills) return null;
-  const dir = path.join(skills, 'workspace-wiki');
-  return fs.existsSync(dir) ? dir : null;
+  for (const root of [skills, process.resourcesPath]) {
+    if (!root) continue;
+    const dir = path.join(root, 'workspace-wiki');
+    if (fs.existsSync(path.join(dir, 'scripts', 'build_wiki.py'))) return dir;
+  }
+  return null;
 }
 
 /** First usable python on PATH (where.exe / which). Skips the Microsoft Store stub. */
@@ -87,7 +93,10 @@ export function resolveGlobalSkillsDir(globalSkillsDir: string | null | undefine
 }
 
 export function findExecutable(name: string, override?: string | null, extraDirs: string[] = []): string | null {
-  if (override && fs.existsSync(override)) return override;
+  if (override && fs.existsSync(override)) {
+    if (process.platform === 'win32' && !path.extname(override) && fs.existsSync(override + '.cmd')) return override + '.cmd';
+    return override;
+  }
 
   const isWin = process.platform === 'win32';
   const locator = isWin ? 'where.exe' : 'which';
@@ -96,7 +105,8 @@ export function findExecutable(name: string, override?: string | null, extraDirs
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore']
     });
-    const firstMatch = out.split(/\r?\n/).map(s => s.trim()).find(Boolean);
+    const hits = out.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const firstMatch = isWin ? hits.find(p => /\.(exe|cmd|bat)$/i.test(p)) : hits[0];
     if (firstMatch && fs.existsSync(firstMatch)) return firstMatch;
   } catch {
     // Fall through to standard user install locations
@@ -334,4 +344,59 @@ function readClaudeRemoteControl(claudeHome: string): boolean | null {
   } catch {
     return null;
   }
+}
+
+async function desktopVersions(antigravity: string | null): Promise<Versions> {
+  if (process.platform !== 'win32') return {};
+  const script = [
+    "function Get-DesktopVersion($package, $processName, $file) {",
+    "  if ($package) { $pkg = Get-AppxPackage -Name $package -ErrorAction SilentlyContinue | Select-Object -First 1; if ($pkg) { return [string]$pkg.Version } }",
+    "  if (!$file) { $file = (Get-Process -Name $processName -ErrorAction SilentlyContinue | Select-Object -First 1).Path }",
+    "  if ($file) { return (Get-Item -LiteralPath $file -ErrorAction SilentlyContinue).VersionInfo.ProductVersion }",
+    "}",
+    "@{ claude = Get-DesktopVersion 'Claude' 'Claude'; codex = Get-DesktopVersion 'OpenAI.Codex' 'ChatGPT'; antigravity = Get-DesktopVersion '' 'Antigravity' $env:OMNI_AGY_APP } | ConvertTo-Json -Compress"
+  ].join('\n');
+  return new Promise(resolve => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      env: { ...process.env, OMNI_AGY_APP: antigravity || '' }, windowsHide: true, timeout: 15000
+    }, (error, stdout) => {
+      try { resolve(error ? {} : JSON.parse(stdout)); } catch { resolve({}); }
+    });
+  });
+}
+
+export async function inspectIntegrations(config: HubConfig, confirm?: { vendor: VendorId; version: string }) {
+  const agy = findAntigravityDesktopExe();
+  const [versions, claude, codex] = await Promise.all([
+    desktopVersions(agy), isProtocolRegistered('claude'), isProtocolRegistered('codex')
+  ]);
+  const dir = app.getPath('userData');
+  const previous = readBaseline(dir);
+  const detected = { claude, codex, antigravity: Boolean(agy) };
+  const checks = (Object.keys(detected) as VendorId[]).filter(v => config.agents[v].enabled).map(v => {
+    const issues: string[] = [];
+    const desktop = config.agents[v].launchMode !== 'cli';
+    const bin = config.agents[v].binaryPath;
+    const broken = desktop ? !detected[v] : !bin || !fs.existsSync(bin);
+    if (broken) issues.push(desktop ? 'Desktop launch handler missing' : 'CLI missing');
+    if (!versions[v] && desktop) issues.push('Desktop version unavailable');
+    const folder = config.agents[v].dataDir;
+    if (v === 'claude') {
+      const profile = readClaudeScope();
+      if (desktop && (!profile || profile.key === 'unknown')) issues.push('Desktop account unavailable');
+      if (profile && !profile.quota.updatedAt) issues.push('No Desktop usage sample');
+    } else {
+      const gemini = process.env.GEMINI_DIR || path.join(os.homedir(), '.gemini');
+      const issue = v === 'codex'
+        ? checkTable(findLatestVersionedSqlite(folder || process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'state'),
+            'SELECT id, cwd, updated_at, rollout_path, title, model FROM threads LIMIT 1')
+        : checkTable([folder, path.join(gemini, 'antigravity'), path.join(gemini, 'antigravity-cli')]
+            .map(d => d && path.join(d, 'conversation_summaries.db')).find(file => file && fs.existsSync(file)) || null,
+            'SELECT conversation_id, title, preview, workspace_uris, status, not_fully_idle, last_modified_time FROM conversation_summaries LIMIT 1');
+      if (issue) issues.push(issue);
+    }
+    return classify(v, versions[v], previous, issues, broken);
+  });
+  const saved = recordChecks(dir, checks, confirm);
+  return checks.map(c => classify(c.vendor, versions[c.vendor], saved, c.issues, c.state === 'Broken'));
 }

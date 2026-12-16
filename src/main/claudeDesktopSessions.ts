@@ -59,80 +59,83 @@ export function findClaudeDesktopDataDirs(env: NodeJS.ProcessEnv = process.env, 
     if (seen.has(key)) continue;
     seen.add(key);
     try {
-      if (fs.statSync(path.join(dir, SESSIONS_FOLDER)).isDirectory()) out.push(dir);
+      if (fs.existsSync(path.join(dir, 'config.json')) || fs.statSync(path.join(dir, SESSIONS_FOLDER)).isDirectory()) out.push(dir);
     } catch {}
   }
   return out;
 }
 
-function listChatRecordFiles(dataDir: string): string[] {
-  const files: string[] = [];
-  const walk = (dir: string, depth: number) => {
-    let entries: fs.Dirent[] = [];
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of entries) {
-      const full = path.join(dir, e.name);
-      if (e.isDirectory()) {
-        if (depth < 3) walk(full, depth + 1);
-      } else if (/^local_.+\.json$/i.test(e.name)) {
-        files.push(full);
-      }
-    }
-  };
-  walk(path.join(dataDir, SESSIONS_FOLDER), 0);
-  return files;
+export interface ClaudeScope {
+  chats: Map<string, ClaudeDesktopChat>;
+  quota: import('../shared/types').VendorQuotaState['claude'];
+  key: string;
 }
 
-/**
- * Find the Claude Desktop chat that belongs to a Claude Code transcript id.
- * Returns null when Claude Desktop has no such chat (for example a chat started in a terminal).
- * When several records match, an open (not archived) one wins, then the most recently active.
- */
-export function findClaudeDesktopChat(cliSessionId: string, dataDirs?: string[]): ClaudeDesktopChat | null {
-  const wanted = (cliSessionId || '').trim().toLowerCase();
-  if (!/^[0-9a-f-]{8,}$/.test(wanted)) return null;
+const recordCache = new Map<string, { stamp: string; ids: string[]; chat: ClaudeDesktopChat }>();
+function readChat(file: string) {
+  const stat = fs.statSync(file);
+  const stamp = stat.mtimeMs + ':' + stat.size;
+  const cached = recordCache.get(file);
+  if (cached?.stamp === stamp) return cached;
+  const rec = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (!/^local_[0-9a-z-]+$/i.test(rec.sessionId)) return;
+  const ids = [rec.cliSessionId, rec.lastAssistantCliSessionId]
+    .filter((id): id is string => typeof id === 'string').map(id => id.toLowerCase());
+  const chat = { desktopId: rec.sessionId, title: typeof rec.title === 'string' ? rec.title : '',
+    archived: rec.isArchived === true, lastActivityAt: Number(rec.lastActivityAt) || 0 };
+  const entry = { stamp, ids, chat };
+  if (recordCache.size > 2000) recordCache.clear();
+  recordCache.set(file, entry);
+  return entry;
+}
 
-  let best: ClaudeDesktopChat | null = null;
-  for (const dataDir of dataDirs ?? findClaudeDesktopDataDirs()) {
-    for (const file of listChatRecordFiles(dataDir)) {
-      let text: string;
-      try {
-        text = fs.readFileSync(file, 'utf8');
-      } catch {
-        continue;
-      }
-      // Cheap pre-check: most records are for other chats.
-      if (!text.toLowerCase().includes(wanted)) continue;
-      let rec: any;
-      try {
-        rec = JSON.parse(text);
-      } catch {
-        continue; // Claude Desktop may be in the middle of writing it
-      }
-      const ids = [rec?.cliSessionId, rec?.lastAssistantCliSessionId]
-        .filter((v): v is string => typeof v === 'string')
-        .map((v) => v.toLowerCase());
-      if (!ids.includes(wanted)) continue;
-      if (typeof rec.sessionId !== 'string' || !/^local_[0-9a-z-]+$/i.test(rec.sessionId)) continue;
+function usageWindow(label: string, value: unknown) {
+  const available = typeof value === 'number' && value >= 0 && value <= 100;
+  return { label, available, usedPercent: available ? value : 0, resetsAtIso: null };
+}
 
-      const chat: ClaudeDesktopChat = {
-        desktopId: rec.sessionId,
-        title: typeof rec.title === 'string' ? rec.title : '',
-        archived: rec.isArchived === true,
-        lastActivityAt: Number(rec.lastActivityAt) || 0
-      };
-      if (
-        !best ||
-        (best.archived && !chat.archived) ||
-        (best.archived === chat.archived && chat.lastActivityAt > best.lastActivityAt)
-      ) {
-        best = chat;
-      }
+// An unreadable Desktop profile must never fall back to listing chats from every account.
+export function readClaudeScope(dirs = findClaudeDesktopDataDirs()): ClaudeScope | null {
+  if (!dirs.length) return null;
+  const scope: ClaudeScope = {
+    key: 'unknown', chats: new Map(),
+    quota: { updatedAt: null, fiveHour: usageWindow('5-hour window', null), sevenDay: usageWindow('Weekly', null),
+      sourceNote: 'Claude Desktop account unavailable. Chats hidden until the profile can be verified.' }
+  };
+  try {
+    const dir = dirs.map(folder => ({ folder, time: fs.statSync(path.join(folder, 'config.json'), { throwIfNoEntry: false })?.mtimeMs || 0 }))
+      .sort((a,b) => b.time - a.time)[0].folder;
+    const { lastKnownAccountUuid: account, lastActiveOrgUuid: org } = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
+    const valid = (s: unknown) => typeof s === 'string' && /^[a-z0-9_-]+$/i.test(s);
+    if (!valid(account) || !valid(org)) return scope;
+    const folder = path.join(dir, SESSIONS_FOLDER, account, org);
+    scope.key = account + ':' + org;
+    scope.quota.sourceNote = 'Claude Desktop · waiting for usage for the active organization.';
+    if (fs.existsSync(folder)) for (const name of fs.readdirSync(folder)) {
+      if (!/^local_.+\.json$/i.test(name)) continue;
+      try {
+        const entry = readChat(path.join(folder, name));
+        if (!entry || entry.chat.archived) continue;
+        for (const id of entry.ids) {
+          const prev = scope.chats.get(id);
+          if (!prev || prev.lastActivityAt < entry.chat.lastActivityAt) scope.chats.set(id, entry.chat);
+        }
+      } catch { /* A record being written can be retried on the next poll. */ }
     }
-  }
+    const history = JSON.parse(fs.readFileSync(path.join(dir, 'plan-usage-history.json'), 'utf8'));
+    for (const sample of history.samples || []) {
+      if (sample?.org !== org || !Number.isFinite(sample.t) || sample.t <= (scope.quota.updatedAt || 0)) continue;
+      const fiveHour = usageWindow('5-hour window', sample.u?.fh);
+      const sevenDay = usageWindow('Weekly', sample.u?.sd);
+      if (!fiveHour.available && !sevenDay.available) continue;
+      scope.quota = { updatedAt: sample.t, fiveHour, sevenDay,
+        sourceNote: 'Claude Desktop · active organization. Desktop history does not provide reset times.' };
+    }
+  } catch { /* On a missing or changing file keep only verified records. */ }
+  return scope;
+}
+
+export function findClaudeDesktopChat(cliSessionId: string, dirs?: string[]): ClaudeDesktopChat | null {
+  const best = readClaudeScope(dirs)?.chats.get(cliSessionId.trim().toLowerCase()) ?? null;
   return best;
 }

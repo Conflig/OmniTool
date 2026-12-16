@@ -436,13 +436,14 @@ export function usageAlerts(snapshot: TelemetrySnapshot, now = Date.now()): Usag
   windows.push({ vendor: 'antigravity', window: 'weekly', label: 'Antigravity Claude/GPT weekly limit', win: q.antigravity?.externalWeekly, count: count('antigravity', 'external') });
   const out: UsageAlert[] = [];
   for (const w of windows) {
+    if (w.vendor === 'claude' && snapshot.profileKey && now - (q.claude.updatedAt || 0) > 15 * 60_000) continue;
     if (!w.win || !w.win.available || w.count === 0) continue;
     const reset = w.win.resetsAtIso ? Date.parse(w.win.resetsAtIso) : NaN;
     const used = Number.isFinite(reset) && reset < now ? 0 : Number(w.win.usedPercent) || 0;
     if (used < WARN_PERCENT) continue;
     const pct = Math.round(used);
     out.push({
-      key: `${w.label}:${w.win.resetsAtIso || ''}`,
+      key: `${w.label}:${w.win.resetsAtIso || snapshot.profileKey || ''}`,
       vendor: w.vendor,
       window: w.window,
       usedPercent: pct,

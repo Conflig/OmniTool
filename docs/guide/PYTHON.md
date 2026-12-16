@@ -1,6 +1,6 @@
 # Python (for "Rebuild wiki")
 
-OmniTool's **Rebuild wiki** button turns your project's Markdown files into the Wiki tab. That is done by a small Python script. You only need Python if you use that button.
+OmniTool uses Python to build the wiki and find the Markdown source for **Update wiki page**. You can read an existing wiki without installing Python.
 
 You need **Python 3.10 or newer** (the wiki script says so).
 

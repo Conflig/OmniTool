@@ -21,6 +21,18 @@ OmniTool opens the desktop apps with links: `claude://`, `codex://` and `antigra
 - Chats appear for a project when they ran in the project folder or its work folder.
 - Demo mode is off unless you switched it on. While it is on and no real chat is found, you see demo chats marked **DEMO DATA**; the **Demo: ON / OFF** button in the top bar turns it off.
 
+## An app updated or stopped switching chats
+
+Open **Setup check** and press **Check again**. An arrow shows the previous and current versions. **Updated** calls for a manual check. **Degraded** means OmniTool could only read some of the data it needs. **Broken** means the launch method is missing.
+
+Open a project, dock the app in split view, switch between two chats and compare the usage readings. Choose **I tested this version** only if these checks pass. If a check fails, keep the warning and report the app version and failed step.
+
+## Claude chats or usage are missing
+
+Sign in to Claude Desktop and check the organization in its account menu. OmniTool shows only the chats it can match to the selected Desktop account and organization. A terminal-only conversation may be hidden. Desktop usage is the latest saved sample for that organization. Check its age under **Usage & Quotas**. The Desktop history does not supply reset times.
+
+The optional wiki editor uses the separate Claude Code sign-in. Check that account before sending an article.
+
 ## "Rebuild wiki" does nothing or says Python is missing
 
 Install Python 3 and check `python --version` and `where python`. See [Python](PYTHON.md).

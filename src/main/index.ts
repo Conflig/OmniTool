@@ -12,7 +12,6 @@ import {
   normalizeHubConfig,
   readProjectDocs,
   resolveAgentsMdPath,
-  resolveProjectOverviewPath,
   resolveWikiConfigPath,
   resolveWikiIndexPath,
   saveHubConfig,
@@ -21,7 +20,7 @@ import {
   syncProjectSkills
 } from './configStore';
 import { getAgentStartReport, startAgentAppsOnLaunch } from './agentAutostart';
-import { discoverEnvironment, findPython, resolveWorkspaceWikiSkillDir, suggestProjectsRoot } from './resolveEnvironment';
+import { resolveGlobalSkillsDir, inspectIntegrations, discoverEnvironment, findPython, resolveWorkspaceWikiSkillDir, suggestProjectsRoot } from './resolveEnvironment';
 import {
   getProjectAllowedRoots,
   getProjectWorkDir,
@@ -32,6 +31,8 @@ import {
   urlToLocalPath
 } from './projectPaths';
 import { installOmniFileProtocol, isWikiHtmlUrl, registerOmniFileSchemePrivileged, WikiWatcher } from './wikiProtocol';
+import { assertSameArticle, readWikiArticle, saveWikiArticle, suggestWikiArticle, wikiArticlePath } from './wikiEditor';
+import type { WikiArticle, WikiProposal } from '../shared/types';
 import { DesktopDockManager } from './desktopDockManager';
 import { AgentLauncher, isProjectRegisteredInAntigravity, registerProjectInAntigravityCli } from './agentLauncher';
 import { TelemetryEngine } from './telemetry/telemetryEngine';
@@ -123,7 +124,7 @@ async function openWikiLink(href: string): Promise<{ ok: boolean; message: strin
 }
 
 /** Runs the workspace-wiki builder once for this project's wiki.config.json. */
-function runWikiBuild(proj: ProjectItem): Promise<{ ok: boolean; output: string }> {
+function runWikiBuild(proj: ProjectItem, article?: string): Promise<{ ok: boolean; output: string }> {
   const cfgPath = resolveWikiConfigPath(proj);
   if (!cfgPath) return Promise.resolve({ ok: false, output: `No wiki.config.json in ${proj.rootPath}` });
   const skillDir = resolveWorkspaceWikiSkillDir();
@@ -134,12 +135,14 @@ function runWikiBuild(proj: ProjectItem): Promise<{ ok: boolean; output: string 
   const python = findPython();
   if (!python) return Promise.resolve({ ok: false, output: 'Python was not found on PATH (where.exe python).' });
   const args = /(^|[\\/])py(\.exe)?$/i.test(python) ? ['-3', script, '--config', cfgPath] : [script, '--config', cfgPath];
+  if (article) args.push('--page-source', article);
   return new Promise<{ ok: boolean; output: string }>((resolve) => {
     execFile(
       python,
       args,
       { cwd: proj.rootPath, timeout: 5 * 60_000, windowsHide: true, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } },
       (err, stdout, stderr) => {
+        if (article && !err) return resolve({ ok: true, output: String(stdout).trim() });
         const out = [`> ${python} ${args.join(' ')}`, String(stdout || '').trim(), String(stderr || '').trim()]
           .filter(Boolean)
           .join('\n');
@@ -155,17 +158,14 @@ const wikiBuilds = new Map<string, { running: Promise<{ ok: boolean; output: str
 function rebuildProjectWiki(proj: ProjectItem): Promise<{ ok: boolean; output: string }> {
   const busy = wikiBuilds.get(proj.id);
   if (busy) {
-    if (!busy.again) busy.again = busy.running.then(() => runWikiBuild(proj));
+    if (!busy.again) busy.again = busy.running.then(() => rebuildProjectWiki(proj));
     return busy.again;
   }
   const entry: { running: Promise<{ ok: boolean; output: string }>; again: Promise<{ ok: boolean; output: string }> | null } = { running: runWikiBuild(proj), again: null };
   wikiBuilds.set(proj.id, entry);
-  const settle = async () => {
-    await entry.running;
-    if (entry.again) await entry.again;
-    wikiBuilds.delete(proj.id);
-  };
-  void settle();
+  // Release the slot before a queued build starts. Edits during that build can queue another.
+  const release = () => wikiBuilds.delete(proj.id);
+  void entry.running.then(release, release);
   return entry.running;
 }
 
@@ -297,11 +297,8 @@ async function createWindow(): Promise<void> {
     const activeProj = getActiveProject();
     wikiWatcher.sync(activeProj ? path.join(activeProj.rootPath, 'wiki') : null);
     if (activeProj) {
-      const boardFile = path.join(activeProj.rootPath, activeProj.docsDir || 'docs', 'Workspace Board.html');
       const agentsFile = resolveAgentsMdPath(activeProj).fullPath;
-      let m1 = 0;
       let m2 = 0;
-      try { if (fs.existsSync(boardFile)) m1 = fs.statSync(boardFile).mtimeMs; } catch {}
       try { if (fs.existsSync(agentsFile)) m2 = fs.statSync(agentsFile).mtimeMs; } catch {}
       // Wiki appearing/disappearing also refreshes docs so the Wiki tab shows up without a restart.
       // Unfinished-work notes an agent adds, edits or deletes also refresh the Wiki tab's notice strip.
@@ -310,7 +307,7 @@ async function createWindow(): Promise<void> {
         const dir = notesDir(activeProj.rootPath);
         if (fs.existsSync(dir)) notesSig = fs.readdirSync(dir).filter((n) => /\.md$/i.test(n)).map((n) => `${n}@${fs.statSync(path.join(dir, n)).mtimeMs}`).join('|');
       } catch {}
-      const sig = `${activeProj.id}:${m1}:${agentsFile}:${m2}:${resolveWikiIndexPath(activeProj) ? 1 : 0}:${resolveWikiConfigPath(activeProj) ? 1 : 0}:${notesSig}`;
+      const sig = `${activeProj.id}:${agentsFile}:${m2}:${resolveWikiIndexPath(activeProj) ? 1 : 0}:${resolveWikiConfigPath(activeProj) ? 1 : 0}:${notesSig}`;
       if (lastBoardMtimeKey && sig !== lastBoardMtimeKey) {
         mainWindow.webContents.send('hub:docs:updated', readProjectDocs(activeProj));
       }
@@ -329,6 +326,49 @@ async function createWindow(): Promise<void> {
 }
 
 function registerIpcHandlers(): void {
+  const activeWikiProject = (id: string) => {
+    const project = getActiveProject();
+    if (!project || project.id !== id) throw new Error('Project changed. Reopen this page.');
+    return project;
+  };
+  const articleFor = (proj: ProjectItem, href: string) => readWikiArticle(proj, href, async (relative) => {
+    const result = await runWikiBuild(proj, relative);
+    if (!result.ok) throw new Error(result.output);
+    return JSON.parse(result.output);
+  });
+  let review: { article: WikiArticle; proposal?: WikiProposal } | undefined;
+  ipcMain.handle('hub:wiki:restore', (_event, id: string, href: string) => {
+    const project = getActiveProject();
+    return project?.id === id && wikiArticlePath(project, href) ? href : null;
+  });
+  ipcMain.handle('hub:wiki:article', async (_event, id: string, href: string) => {
+    const article = await articleFor(activeWikiProject(id), href);
+    activeWikiProject(id);
+    review = { article };
+    return article;
+  });
+  ipcMain.handle('hub:wiki:preview', async (_event, article: WikiArticle) => {
+    const session = review;
+    if (!session) throw new Error('Reopen the article.');
+    assertSameArticle(session.article, article);
+    const project = activeWikiProject(article.projectId);
+    assertSameArticle(session.article, await articleFor(project, article.href));
+    activeWikiProject(article.projectId);
+    session.proposal = await suggestWikiArticle(currentConfig.agents.claude.binaryPath, session.article.original);
+    return session.proposal;
+  });
+  ipcMain.handle('hub:wiki:apply', async (_event, article: WikiArticle, draft: string) => {
+    const session = review;
+    if (!session?.proposal || session.proposal.markdown !== draft) throw new Error('This preview expired. Reopen the article.');
+    assertSameArticle(session.article, article);
+    const project = activeWikiProject(article.projectId);
+    const current = await articleFor(project, article.href);
+    assertSameArticle(session.article, current);
+    if (review !== session) throw new Error('The review changed. Reopen this article.');
+    saveWikiArticle(activeWikiProject(article.projectId), current, session.proposal);
+    review = undefined;
+    return rebuildProjectWiki(project);
+  });
   ipcMain.handle('hub:init', async () => {
     const env = await discoverEnvironment(currentConfigPath, {
       claudeBin: currentConfig.agents.claude.binaryPath,
@@ -360,6 +400,8 @@ function registerIpcHandlers(): void {
   ipcMain.handle('hub:mind:vitals', async () => mindVitals.read());
   ipcMain.handle('hub:guide:info', async () => guideWikiInfo());
   ipcMain.handle('hub:agents:startReport', async () => getAgentStartReport());
+
+  ipcMain.handle('hub:health', (_e, confirm) => inspectIntegrations(currentConfig, confirm));
 
   ipcMain.handle('hub:env:discover', async () => {
     return discoverEnvironment(currentConfigPath, {
@@ -509,7 +551,7 @@ function registerIpcHandlers(): void {
     if (currentConfig.activeProjectId === projectId) {
       currentConfig.activeProjectId = currentConfig.projects[0]?.id || null;
     }
-    saveHubConfig(currentConfig);
+    saveHubConfig(currentConfig, projectId);
     const nextActive = currentConfig.projects.find((p) => p.id === currentConfig.activeProjectId) || null;
     return {
       config: currentConfig,
@@ -533,22 +575,15 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle(
     'hub:docs:saveFile',
-    async (_e, payload: { projectId: string; target: 'overview' | 'agents' | 'board'; content: string }) => {
-      const proj = currentConfig.projects.find(p => p.id === payload.projectId);
-      if (!proj) throw new Error('Project not found');
-      const docsDir = path.join(proj.rootPath, proj.docsDir || 'docs');
-      fs.mkdirSync(docsDir, { recursive: true });
-
-      const resolvedOverview = resolveProjectOverviewPath(proj);
-      // AGENTS.md is saved to the file that is shown (project folder first, else the work folder).
-      const dest =
-        payload.target === 'overview'
-          ? resolvedOverview.fullPath
-          : payload.target === 'board'
-            ? path.join(docsDir, 'Workspace Board.html')
-            : resolveAgentsMdPath(proj).fullPath;
-
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
+    async (_e, payload: { projectId: string; file: string; original: string; content: string }) => {
+      const proj = getActiveProject();
+      if (!proj || proj.id !== payload.projectId) throw new Error('Project changed. Reopen the rules.');
+      const current = readProjectDocs(proj);
+      const dest = current.agentsMdPath;
+      if (dest !== payload.file || current.agentsMarkdown !== payload.original ||
+          (fs.existsSync(dest) && (!resolveInsideRoots(dest, getProjectAllowedRoots(proj)) || fs.readFileSync(dest, 'utf8') !== payload.original))) {
+        throw new Error('Rules changed. Copy your draft and reopen the current file.');
+      }
       fs.writeFileSync(dest, payload.content, 'utf8');
       return readProjectDocs(proj);
     }
@@ -566,6 +601,9 @@ function registerIpcHandlers(): void {
     const proj = currentConfig.projects.find((p) => p.id === req.projectId);
     if (!proj || !agentLauncher) {
       return { ok: false, handoffPath: '', copiedToClipboard: false, message: 'Project or launcher not ready' };
+    }
+    if (getActiveProject()?.id !== proj.id || !telemetryEngine.lastSnapshot?.sessions.some(s => s.id === req.sourceSessionId && s.vendor === req.sourceVendor)) {
+      return { ok: false, handoffPath: '', copiedToClipboard: false, message: 'Project or chat changed. Reopen the handoff.' };
     }
     const { handoffPath, prompt } = createSessionHandoffFile(proj, req);
     let copied = false;
@@ -585,7 +623,7 @@ function registerIpcHandlers(): void {
       ok: launchRes.ok,
       handoffPath,
       copiedToClipboard: copied,
-      message: copied
+      message: !launchRes.ok ? 'Handoff saved, but launch failed. ' + launchRes.message : copied
         ? `Handoff saved & prompt copied — press Ctrl+V in Antigravity (${path.basename(handoffPath)})`
         : `Handed off to ${req.targetVendor.toUpperCase()} (${path.basename(handoffPath)})`
     };
@@ -668,7 +706,7 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('hub:dock:attach', async (_e, vendor: VendorId) => {
-    if (!dockManager) return { vendor: null, attached: false, windowTitle: null, message: 'Dock manager not ready' };
+    if (!dockManager || !['claude', 'codex', 'antigravity'].includes(vendor)) return { vendor: null, attached: false, windowTitle: null, message: 'Select a desktop app.' };
     return dockManager.dockVendor(vendor, 3, 250);
   });
 
@@ -694,43 +732,22 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('hub:shell:openPath', async (_e, targetPath: string) => {
-    if (targetPath && fs.existsSync(targetPath)) {
-      await shell.openPath(targetPath);
+    if (!targetPath || !fs.existsSync(targetPath)) return;
+    const project = getActiveProject();
+    const allowed = [
+      ...getProjectAllowedRoots(project), currentConfig.projectsRoot,
+      resolveGlobalSkillsDir(currentConfig.globalSkillsDir, currentConfig.projectsRoot || suggestProjectsRoot())
+    ].filter((p): p is string => !!p);
+    const real = resolveInsideRoots(targetPath, allowed);
+    if (!real) return;
+    if (fs.statSync(real).isDirectory() && allowed.some(p => normalizeFsPath(p) === normalizeFsPath(targetPath))) {
+      await shell.openPath(real);
+    } else if (project && path.extname(real).toLowerCase() === '.md' && resolveInsideRoots(real, [notesDir(project.rootPath)])) {
+      await shell.openPath(real);
     }
   });
 
-  ipcMain.handle(
-    'hub:shell:openDocLink',
-    async (_e, payload: { projectRoot: string; href: string }) => {
-      const href = (payload?.href || '').trim();
-      if (!href) return { ok: false, message: 'Empty link' };
-      if (/^https?:\/\//i.test(href)) {
-        await shell.openExternal(href);
-        return { ok: true, message: `Opened ${href}` };
-      }
 
-      let cleanHref = href.split('#')[0].split('?')[0];
-      try {
-        cleanHref = decodeURIComponent(cleanHref);
-      } catch {}
-      if (cleanHref.startsWith('file:///')) {
-        cleanHref = cleanHref.replace(/^file:\/\/\//, '');
-      }
-
-      const docsDir = path.join(payload.projectRoot, 'docs');
-      const candidates = path.isAbsolute(cleanHref)
-        ? [cleanHref]
-        : [path.resolve(docsDir, cleanHref), path.resolve(payload.projectRoot, cleanHref)];
-
-      for (const candidate of candidates) {
-        if (fs.existsSync(candidate)) {
-          await shell.openPath(candidate);
-          return { ok: true, message: `Opened ${candidate}` };
-        }
-      }
-      return { ok: false, message: `Linked file not found: ${cleanHref}` };
-    }
-  );
 }
 
 /**

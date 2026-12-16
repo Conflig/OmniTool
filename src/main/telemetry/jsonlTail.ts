@@ -1,5 +1,9 @@
 import fs from 'node:fs';
 
+// Reuse immutable parsed tails across polls. Bound both retained bytes and entry count.
+const tails = new Map<string, { stamp: string; bytes: number; lines: Record<string, any>[] }>();
+let bytes = 0;
+
 /**
  * Safely reads complete newline-terminated JSONL lines from the tail of a file,
  * ignoring any partial trailing line currently being flushed by an active CLI/Desktop write.
@@ -12,6 +16,10 @@ export function readRecentCompleteJsonlLines(filePath: string, maxBytes = 384 * 
     if (stat.size === 0) return [];
     const readSize = Math.min(stat.size, maxBytes);
     const startOffset = stat.size - readSize;
+    const key = filePath + ':' + maxBytes;
+    const stamp = [stat.size, stat.mtimeMs, stat.ctimeMs, stat.ino].join(':');
+    const hit = tails.get(key);
+    if (hit?.stamp === stamp) return hit.lines;
 
     fd = fs.openSync(filePath, 'r');
     const buf = Buffer.alloc(readSize);
@@ -38,6 +46,15 @@ export function readRecentCompleteJsonlLines(filePath: string, maxBytes = 384 * 
       } catch {
         // Ignore malformed record
       }
+    }
+    if (hit) bytes -= hit.bytes;
+    tails.delete(key);
+    tails.set(key, { stamp, bytes: readSize, lines: parsed });
+    bytes += readSize;
+    while (bytes > 20 * 1024 * 1024 || tails.size > 256) {
+      const first = tails.keys().next().value!;
+      bytes -= tails.get(first)!.bytes;
+      tails.delete(first);
     }
     return parsed;
   } catch {

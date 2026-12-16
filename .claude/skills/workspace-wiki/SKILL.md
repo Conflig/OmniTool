@@ -16,6 +16,12 @@ stay complete on its own.
 
 ## Writing a reader-facing wiki
 
+Publish current user guidance by default. Write for the person using the project. State what works, how to use it and any limits they will encounter. Replace superseded instructions in place. Omit plan comparisons, change histories, implementation diaries, test logs, internal prompts and duplicated explanations. Check claims against the implementation. Flag contradictions to the owner rather than choosing an unsupported version.
+
+Read `docs/PLAN.md` and `docs/ARCHITECTURE.md` before feature work. Verify the result against the plan, update its record under `docs/features/`, link it from the architecture and report gaps. Keep these records outside the reader selection. Use `docs/Overview.md` and `docs/wiki/` for new projects. When curating an existing wiki with broad globs, replace them with a deliberate list of reader pages. Preserve the underlying documents and existing resource lists.
+
+Whenever you create, change or move an asset, update Resources in the same task. Record its purpose, source files, outputs and preview in the relevant inventory. Check the rebuilt Resources page and its links. A file in a tracked folder appears automatically after rebuilding. Use named inventory entries when context or related files matter.
+
 Start with the questions the project owner comes to the wiki to answer. Use the project's existing sections and names. For a game like SNOW, use these as a model:
 
 | Section | What the reader should find |
@@ -25,7 +31,7 @@ Start with the questions the project owner comes to the wiki to answer. Use the 
 | Systems | What is live, being built, awaiting review or due for a rebuild. For each system identify its inputs, its consumers and what depends on it working. Trace a concrete event through the systems. Date the status and check the feature page or current implementation when an older plan disagrees. |
 | Resources | Asset inventories, originals, measurements and full reference sets. Keep an existing Resources section when curating the rest of the wiki. |
 
-For a curated wiki, list the reader-facing Markdown explicitly in each source's `include` array. The builder indexes everything matched there, including pages omitted from `pages`. Use `pages` for names and order and `categories` for navigation. Keep full technical Markdown available at its source. When a technical document mixes decisions with implementation history, publish a concise reader-facing page and link to the detail where needed. A project that asks for a full technical reference can keep broad include patterns.
+List reader-facing Markdown in each source's `include` array. Use `pages` for names and order and `categories` for navigation. Wildcards skip standard agent records under `docs/features/`, `docs/PLAN.md`, `docs/ARCHITECTURE.md` and root agent rules. An explicit source path can include a technical reference when requested. Unfinished work remains on Home until resolved and stays out of search and sidebar lists.
 
 When updating a subject, edit its existing page where the reader already looks. After rebuilding, check the actual page for its examples, captions and working links. A picture listed in Resources can also appear on the design page that explains it, using the same image file.
 
@@ -56,7 +62,7 @@ python <skill>/scripts/build_wiki.py --config <project>/wiki.config.json [--chec
 1. Copy `templates/wiki.config.json` to `<project>/wiki.config.json`.
 2. Set `title`, `projectRoot` (the folder holding the code/assets the docs mention) and `sources`
    (the folders holding `.md` pages).
-3. List categories with `match` rules, then run the build. Look at "Pages I could not place" and
+3. Set `resources.track` to dedicated asset folders. List categories with `match` rules, then run the build. Look at "Pages I could not place" and
    add rules until it is empty. Add `pages` entries for friendly names and a deliberate order.
 4. Run `--check`, then screenshot (see Checks) and look at the pictures.
 
@@ -77,6 +83,8 @@ python <skill>/scripts/build_wiki.py --config <project>/wiki.config.json [--chec
 | `resources` | Optional. `dir`: folder of `*.resources.json`; `category`: category id for those pages (created as "Resources" if absent); `thumbnails`: default folder of `<asset id>.png`; `tasks`: list of `*.tasks.json` files, each becomes a page. |
 
 ### Resources list format (`"format": "resources"`; the older id `"mrmak-resources"` is read too)
+
+`resources.track` is a list of folders relative to the config. Each build lists files recursively under Resources → Asset files, skipping hidden files, Markdown, import metadata and exact files in named inventories. Use asset folders only. Keep build output, personal data and technical notes out of them.
 
 `{format, version, title, summary, sourceRoot, gameRoot, thumbnails, assets[]}`. Each asset has
 `id`, `title`, optional `group` (section heading), `note` (inline Markdown), `sources[]` (paths

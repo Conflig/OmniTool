@@ -1,7 +1,7 @@
 {
   "name": "omnitool",
-  "version": "1.0.18",
-  "description": "Project-first desktop launcher, Workspace Board hub, Win32 native desktop app docking, 3D Project Mind view, and live multi-agent CLI/Desktop telemetry hub.",
+  "version": "1.1.0",
+  "description": "Project launcher with a wiki, native desktop docking, Project Mind and agent telemetry.",
   "author": "OmniTool Owner",
   "license": "MIT",
   "main": "./out/main/index.js",
@@ -10,6 +10,7 @@
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "test": "node scripts/check-wiki.cjs && node scripts/check-stability.cjs",
     "doctor": "node scripts/doctor.mjs",
     "build:guide": "node scripts/build-guide.mjs",
     "build:win": "npm run build:guide && electron-vite build && node scripts/build-win.mjs",

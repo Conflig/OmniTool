@@ -148,7 +148,7 @@ export function pollAntigravityTelemetry(
       const rows = sumDb.prepare(
         `SELECT conversation_id, title, preview, workspace_uris, status, not_fully_idle, last_modified_time
          FROM conversation_summaries
-         ORDER BY last_modified_time DESC LIMIT 40`
+         ORDER BY last_modified_time DESC`
       ).all() as Array<Record<string, any>>;
 
       for (const row of rows) {
@@ -300,5 +300,5 @@ export function pollAntigravityTelemetry(
 
   const sessions = Array.from(sessionsMap.values()).sort((a, b) => b.updatedAt - a.updatedAt);
   const workers = Array.from(workersMap.values()).sort((a, b) => b.updatedAt - a.updatedAt);
-  return { sessions: sessions.slice(0, 25), workers, quota: cachedQuota };
+  return { sessions, workers, quota: cachedQuota };
 }

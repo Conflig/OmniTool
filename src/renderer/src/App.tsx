@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  IntegrationCheck,
   DiscoveredEnvironment,
   DockStatus,
   GlobalSkillsReport,
@@ -16,6 +17,8 @@ import { renderMarkdownToHtml } from './utils/markdown';
 import ProjectMindView from './components/ProjectMindView';
 import { wikiThemeVars } from './utils/wikiTheme';
 import SetupCheck from './components/SetupCheck';
+import { chatKey, readChatOrder, orderedChats, moveChat, type ChatOrder } from './utils/chatOrder';
+import WikiReview from './components/WikiReview';
 import UnfinishedNotices, { UsageAlertBanner } from './components/UnfinishedNotices';
 
 type ActiveTab = 'wiki' | 'thinking' | 'quotas' | 'agents';
@@ -50,163 +53,28 @@ const SKILL_STATUS_CLASS: Record<string, string> = {
 };
 type LayoutMode = 'workspace' | 'split' | 'chat';
 
-function buildBoardThemeCss(theme: ThemeId): string {
-  if (theme === 'antigravity') {
-    return `
-      :root {
-        --bg: #0b0b0c !important; --surface: #121215 !important; --surface-2: #18181c !important;
-        --card: #121215 !important; --card-2: #16161a !important; --border: #232329 !important;
-        --cyan: #e4e4e7 !important; --accent: #e4e4e7 !important; --text: #ececef !important;
-        --muted: #8e8e96 !important; --amber: #e89b54 !important; --emerald: #34c78a !important;
-      }
-      body { background: #0b0b0c !important; color: #ececef !important; font-family: 'Segoe UI', Inter, system-ui, sans-serif !important; }
-      header { border-bottom: 1px solid #1f1f24 !important; }
-      .badge { background: #18181c !important; border: 1px solid #2a2a31 !important; color: #a1a1aa !important; border-radius: 6px !important; }
-      .card, section.card { background: #121215 !important; border: 1px solid #222227 !important; border-radius: 10px !important; box-shadow: none !important; }
-      .card h2 { color: #ececef !important; text-transform: none !important; letter-spacing: 0 !important; font-weight: 600 !important; }
-      .module, .link-item { background: #17171b !important; border: 1px solid #26262d !important; border-radius: 8px !important; }
-      .thumb, figure.thumb { background: #141418 !important; border-color: #27272e !important; color: #8e8e96 !important; }
-      code { background: #1a1a1f !important; color: #d4d4d8 !important; }
-      a { color: #d4d4d8 !important; }
-      ::-webkit-scrollbar { width: 6px; height: 6px; }
-      ::-webkit-scrollbar-track { background: transparent; }
-      ::-webkit-scrollbar-thumb { background: #27272e; border-radius: 999px; }
-    `;
-  }
-  if (theme === 'vista') {
-    return `
-      :root {
-        --bg: #eef7fc !important; --surface: #ffffff !important; --surface-2: #f2f8fc !important;
-        --card: #ffffff !important; --card-2: #f5fafd !important; --border: #98b9ce !important;
-        --cyan: #0b5d94 !important; --accent: #0b5d94 !important; --text: #142634 !important;
-        --muted: #456275 !important; --amber: #d97514 !important; --emerald: #1c9665 !important;
-      }
-      body {
-        background:
-          radial-gradient(ellipse 90% 55% at 80% 90%, rgba(178, 245, 96, 0.35) 0%, transparent 68%),
-          linear-gradient(155deg, #d7f0f7 0%, #eef9fc 48%, #e2f6ea 100%) !important;
-        color: #142634 !important;
-      }
-      header {
-        background: linear-gradient(90deg, #0b3c69 0%, #16658a 60%, #2a92a8 100%) !important;
-        color: #ffffff !important;
-        padding: 14px 18px !important;
-        margin: -20px -20px 18px -20px !important;
-        border-bottom: 3px solid #e88b1a !important;
-      }
-      header h1 { color: #ffffff !important; text-shadow: 0 1px 2px rgba(0,0,0,0.4) !important; }
-      header p, header .subtitle { color: #d9f1fa !important; }
-      .badge {
-        background: linear-gradient(180deg, rgba(255,255,255,0.3) 0%, rgba(255,255,255,0.12) 50%, rgba(0,0,0,0.12) 100%) !important;
-        border: 1px solid rgba(255,255,255,0.65) !important;
-        color: #ffffff !important;
-        border-radius: 4px !important;
-      }
-      .card, section.card {
-        background: #ffffff !important;
-        border: 1px solid #8eb3c9 !important;
-        border-radius: 6px !important;
-        box-shadow: 0 4px 14px rgba(10, 48, 68, 0.14), inset 0 1px 0 #ffffff !important;
-      }
-      .card h2 {
-        color: #0b4a78 !important;
-        border-bottom: 1px solid #d5e6f0 !important;
-        padding-bottom: 6px !important;
-        text-transform: none !important;
-      }
-      .module, .link-item {
-        background: linear-gradient(180deg, #fafdff 0%, #eaf4fa 100%) !important;
-        border: 1px solid #b4cfe0 !important;
-        border-radius: 4px !important;
-        color: #142634 !important;
-      }
-      .module strong, .link-item strong { color: #0b3c69 !important; }
-      .module:hover, .link-item:hover {
-        background: linear-gradient(180deg, #f0f9ff 0%, #d4ecff 50%, #c1e3fc 51%, #ddf1ff 100%) !important;
-        border-color: #62a7dc !important;
-      }
-      .thumb, figure.thumb { background: #f4f9fc !important; border-color: #9ab9cc !important; color: #395568 !important; }
-      code { background: #e6f2fa !important; color: #0b4a78 !important; }
-      a { color: #0b66b2 !important; }
-    `;
-  }
-  if (theme === 'y2k-ice') {
-    return `
-      :root {
-        --bg: #e5edf7 !important; --surface: #ffffff !important; --surface-2: #edf3fb !important;
-        --card: #ffffff !important; --card-2: #f4f8fd !important; --border: #9cb2cc !important;
-        --cyan: #0077cc !important; --accent: #0077cc !important; --text: #102033 !important;
-        --muted: #425a75 !important; --amber: #d97514 !important; --emerald: #0f9d78 !important;
-      }
-      body { background: linear-gradient(180deg, #eef4fb 0%, #dce6f2 100%) !important; color: #102033 !important; }
-      .card, section.card { background: linear-gradient(180deg, #ffffff 0%, #edf3fb 100%) !important; border-color: #9cb2cc !important; box-shadow: inset 0 1px 0 #fff, 0 4px 12px rgba(25,52,84,0.12) !important; }
-      .card h2 { color: #0066b3 !important; }
-      .module, .link-item { background: #e8f0f9 !important; border-color: #aec2d9 !important; }
-      .module strong, .link-item strong { color: #0f2136 !important; }
-      .thumb, figure.thumb { background: #e3ecf6 !important; border-color: #9cb2cc !important; color: #374e68 !important; }
-      code { background: #dce7f4 !important; color: #005fa3 !important; }
-    `;
-  }
-  if (theme === 'dark-slate') {
-    return `
-      :root {
-        --bg: #0d1017 !important; --surface: #151a24 !important; --surface-2: #10141d !important;
-        --card: #151a24 !important; --card-2: #181e2a !important; --border: #263042 !important;
-        --cyan: #4ea8ff !important; --accent: #4ea8ff !important; --text: #eef2f8 !important;
-        --muted: #9aa7bd !important; --amber: #f0943e !important; --emerald: #24c89c !important;
-      }
-      body { background: #0d1017 !important; color: #eef2f8 !important; }
-      .card, section.card { background: #151a24 !important; border-color: #263042 !important; box-shadow: 0 4px 14px rgba(0,0,0,0.32) !important; }
-      .module, .link-item { background: #10141d !important; border-color: #253044 !important; }
-      .thumb, figure.thumb { background: #10141d !important; border-color: #263042 !important; }
-    `;
-  }
-  // y2k-chrome
-  return `
-    :root {
-      --bg: #0c141f !important; --surface: #131f2f !important; --surface-2: #0b121c !important;
-      --card: #131f2f !important; --card-2: #182638 !important; --border: #355070 !important;
-      --cyan: #38e8ff !important; --accent: #38e8ff !important; --text: #ecf4ff !important;
-      --muted: #9cb3ce !important; --amber: #f59e42 !important; --emerald: #22d3a6 !important;
-    }
-    body { background: radial-gradient(circle at top right, #16263a 0%, #0c141f 62%) !important; color: #ecf4ff !important; }
-    .card, section.card { background: linear-gradient(180deg, #182638 0%, #111b29 100%) !important; border-color: #355070 !important; }
-  `;
-}
-
-// Quick picks for a project's icon; any emoji can also be typed in the field beside them.
 const PROJECT_ICONS = ['🏂', '❄️', '🎮', '🛒', '🌲', '🛠️', '🎨', '📦', '🚀', '🧪', '🎬', '🎵', '🏔️', '🤖', '📚', '⭐'];
-
-function enhanceWorkspaceBoardHtml(rawHtml: string, theme: ThemeId): string {
-  const html = rawHtml || '';
-  const themeStyle = `<style id="omnitool-live-theme">${buildBoardThemeCss(theme)}</style>`;
-  const bridgeScript = `<script>
-document.addEventListener('click', function(ev) {
-  var a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
-  if (!a) return;
-  var href = a.getAttribute('href');
-  if (!href || href.startsWith('#')) return;
-  ev.preventDefault();
-  window.parent.postMessage({ type: 'omnitool-open-link', href: href }, '*');
-}, true);
-</script>`;
-  let out = html;
-  if (/<\/head>/i.test(out)) {
-    out = out.replace(/<\/head>/i, `${themeStyle}\n</head>`);
-  } else {
-    out = `${themeStyle}\n${out}`;
-  }
-  if (/<\/body>/i.test(out)) {
-    return out.replace(/<\/body>/i, `${bridgeScript}\n</body>`);
-  }
-  return `${out}\n${bridgeScript}`;
-}
 
 export default function App() {
   const [config, setConfig] = useState<HubConfig | null>(null);
   const [quotaRefreshing, setQuotaRefreshing] = useState(false);
   const [env, setEnv] = useState<DiscoveredEnvironment | null>(null);
   // Setup check (first start and the "Setup check" button) and the packed Getting started guide.
+  const [checks, setChecks] = useState<IntegrationCheck[]>([]);
+  const [healthError, setHealthError] = useState(false);
+  const healthRequest = useRef(0);
+  async function checkHealth(confirm?: { vendor: VendorId; version: string }) {
+    const id = ++healthRequest.current;
+    try {
+      const results = await window.omniTool.checkHealth(confirm);
+      if (id === healthRequest.current) { setChecks(results); setHealthError(false); }
+    } catch { if (id === healthRequest.current) setHealthError(true); }
+  }
+  useEffect(() => {
+    void checkHealth();
+    const timer = window.setInterval(() => void checkHealth(), 10 * 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const [showSetupCheck, setShowSetupCheck] = useState(false);
   const [guide, setGuide] = useState<GuideWikiInfo | null>(null);
   // A guide page asked for from the Setup check shows in the Wiki tab even when the project has its own wiki.
@@ -224,7 +92,8 @@ export default function App() {
   const [statusBanner, setStatusBanner] = useState<string>('');
 
   // Editors
-  const [editingAgentsMd, setEditingAgentsMd] = useState(false);
+  const [rulesSource, setRulesSource] = useState<ProjectDocsPayload | null>(null);
+  const editingAgentsMd = !!rulesSource && rulesSource.projectId === config?.activeProjectId && rulesSource.agentsMdPath === docs?.agentsMdPath;
   const [agentsMdDraft, setAgentsMdDraft] = useState('');
 
   // Native Desktop App Dock State
@@ -252,9 +121,12 @@ export default function App() {
 
   // Wiki tab: own back/forward stack (the frame is cross-origin, so its history is not readable)
   const wikiFrameRef = useRef<HTMLIFrameElement | null>(null);
-  const [wikiMountSrc, setWikiMountSrc] = useState<string | null>(null);
+  const [wikiMount, setWikiMount] = useState<{ index: string; src: string } | null>(null);
+  const [reviewPage, setReviewPage] = useState<{ projectId: string; href: string } | null>(null);
+  const currentWiki = useRef<{ id: string; index: string; href: string } | null>(null);
   const [wikiStack, setWikiStack] = useState<{ list: string[]; idx: number }>({ list: [], idx: -1 });
   const [wikiTitle, setWikiTitle] = useState('');
+  const [wikiEditable, setWikiEditable] = useState(false);
   const [wikiBuild, setWikiBuild] = useState<{ running: boolean; ok?: boolean; output: string } | null>(null);
   const wikiExpectedRef = useRef<string | null>(null);
   const [handoffSource, setHandoffSource] = useState<{
@@ -268,7 +140,7 @@ export default function App() {
   const [handoffNote, setHandoffNote] = useState('');
   const [skillsFeedback, setSkillsFeedback] = useState<string>('');
 
-  const anyModalOpen = showSetupCheck || showSetupModal || showNewProjectModal || Boolean(handoffSource) || Boolean(projSettingsDraft);
+  const anyModalOpen = showSetupCheck || showSetupModal || showNewProjectModal || Boolean(handoffSource) || Boolean(projSettingsDraft) || Boolean(reviewPage);
 
   useEffect(() => {
     window.omniTool.guideInfo().then(setGuide, () => setGuide(null));
@@ -297,10 +169,13 @@ export default function App() {
       setDocs(nextDocs);
     });
     const unsubStatus = window.omniTool.onStatus((msg) => setStatusBanner(msg));
-    const unsubWiki = window.omniTool.onWikiChanged(() => {
-      // Reload the current wiki page (keeps the page; the frame reloads itself to keep scroll position)
-      const win = wikiFrameRef.current?.contentWindow;
-      if (win) win.postMessage({ __omnitoolWikiCmd: 'reload' }, '*');
+    const unsubWiki = window.omniTool.onWikiChanged(async ({ projectId }) => {
+      const current = currentWiki.current;
+      if (!current || current.id !== projectId) return;
+      const exists = await window.omniTool.restoreWikiPage(current.id, current.href).catch(() => null);
+      if (current !== currentWiki.current || !wikiFrameRef.current) return;
+      if (!exists) wikiFrameRef.current.src = current.index;
+      else wikiFrameRef.current.contentWindow?.postMessage({ __omnitoolWikiCmd: 'reload' }, '*');
     });
     window.omniTool.getDockStatus().then(setDockStatus).catch(() => {});
     return () => {
@@ -361,19 +236,39 @@ export default function App() {
   // no agent was found on this computer (or when a Setup check link asked for a guide page).
   const noAgentFound = Boolean(env) && !(['claude', 'codex', 'antigravity'] as VendorId[]).some((v) => env![v].protocolRegistered || env![v].binary);
   const showingGuide = Boolean(guide?.indexUrl) && (guideForced || Boolean(config?.demoTelemetry) || !activeProject || noAgentFound);
-  const wikiIndexUrl = showingGuide ? guide!.indexUrl : docs?.wikiIndexUrl || null;
+  const wikiIndexUrl = showingGuide ? guide!.indexUrl : docs?.projectId === activeProject?.id ? docs?.wikiIndexUrl || null : null;
+  const wikiMountSrc = wikiMount?.index === wikiIndexUrl ? wikiMount.src : null;
   const wikiConfigPath = showingGuide ? null : docs?.wikiConfigPath || null;
   const hasWikiTab = Boolean(wikiIndexUrl || wikiConfigPath);
   const docsProjectId = docs?.projectId || null;
   const guidePageRef = useRef<string | null>(null);
+  const wikiHidden = layoutMode === 'chat';
   useEffect(() => {
+    let cancelled = false;
+    currentWiki.current = null;
     wikiExpectedRef.current = null;
-    const start = showingGuide && guidePageRef.current ? guidePageRef.current : wikiIndexUrl;
-    guidePageRef.current = null;
-    setWikiMountSrc(start);
-    setWikiStack(start ? { list: [start], idx: 0 } : { list: [], idx: -1 });
+    setWikiMount(null);
+    setReviewPage(null);
     setWikiTitle('');
-  }, [docsProjectId, wikiIndexUrl]);
+    setWikiEditable(false);
+    if (!wikiIndexUrl || wikiHidden) return;
+    const mount = (url: string | null) => {
+      if (cancelled) return;
+      const start = url || wikiIndexUrl;
+      if (docsProjectId && !showingGuide) currentWiki.current = { id: docsProjectId, index: wikiIndexUrl, href: start };
+      setWikiMount({ index: wikiIndexUrl, src: start });
+      setWikiStack({ list: [start], idx: 0 });
+    };
+    let saved: string | null = null;
+    if (!showingGuide && docsProjectId) {
+      try { saved = localStorage.getItem('wiki:last:' + docsProjectId); } catch {}
+    }
+    if (saved && docsProjectId) {
+      void window.omniTool.restoreWikiPage(docsProjectId, saved).then(mount, () => mount(null));
+    } else mount(showingGuide ? guidePageRef.current : null);
+    guidePageRef.current = null;
+    return () => { cancelled = true; };
+  }, [docsProjectId, wikiIndexUrl, showingGuide, wikiHidden]);
 
   /** Opens a page of the Getting started guide in the Wiki tab. */
   const openGuidePage = (url: string) => {
@@ -468,7 +363,14 @@ export default function App() {
       if (data.type === 'omnitool-wiki-ready') { sendWikiTheme(); return; }
       if (data.__omnitoolWiki !== true) return;
       if (data.type === 'location' && typeof data.href === 'string') {
+        const current = currentWiki.current;
+        if (current) {
+          if (!data.href.startsWith(new URL('.', current.index).href)) return;
+          currentWiki.current = { ...current, href: data.href };
+          try { localStorage.setItem('wiki:last:' + current.id, data.href); } catch {}
+        }
         setWikiTitle(typeof data.title === 'string' ? data.title : '');
+        setWikiEditable(data.editable === true);
         const expected = wikiExpectedRef.current;
         wikiExpectedRef.current = null;
         if (expected && expected.split('#')[0] === String(data.href).split('#')[0]) return;
@@ -488,27 +390,13 @@ export default function App() {
     return () => window.removeEventListener('message', onWikiMessage);
   }, []);
 
-  // Handle clicks on file/URL links inside the Workspace Board HTML iframe
-  useEffect(() => {
-    const onMessage = async (ev: MessageEvent) => {
-      if (ev.data?.type === 'omnitool-open-link' && typeof ev.data.href === 'string' && activeProject) {
-        const res = await window.omniTool.openDocLink({
-          projectRoot: activeProject.rootPath,
-          href: ev.data.href
-        });
-        setStatusBanner(res.message);
-      }
-    };
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, [activeProject]);
-
   const handleSelectProject = async (projectId: string) => {
     setSelectedSessionKey(null);
+    setRulesSource(null);
     await updateConfig({ activeProjectId: projectId });
     const nextDocs = await window.omniTool.readDocs(projectId);
     setDocs(nextDocs);
-    setEditingAgentsMd(false);
+    setRulesSource(null);
   };
 
   const handleLaunch = async (vendor: VendorId, sessionId?: string, reviewMode?: boolean, sessionTitle?: string) => {
@@ -517,7 +405,7 @@ export default function App() {
       return;
     }
     if (sessionId) {
-      setSelectedSessionKey(`${vendor}-${sessionId}`);
+      setSelectedSessionKey(`${vendor}:${sessionId}`);
     }
     if (layoutMode === 'workspace') {
       setLayoutMode('split');
@@ -682,6 +570,7 @@ export default function App() {
     setDocs(res.docs);
     setTelemetry(res.telemetry);
     setSelectedSessionKey(null);
+    setRulesSource(null);
     setShowNewProjectModal(false);
     setNewProjName('');
     setStatusBanner(`Created project "${name}" in ${res.docs?.rootPath || 'the projects root'}.`);
@@ -743,6 +632,7 @@ export default function App() {
     setDocs(res.docs);
     setTelemetry(res.telemetry);
     setSelectedSessionKey(null);
+    setRulesSource(null);
     setShowNewProjectModal(false);
     setNewProjName('');
     setNewProjPath('');
@@ -766,11 +656,38 @@ export default function App() {
     setDocs(res.docs);
     setTelemetry(res.telemetry);
     setSelectedSessionKey(null);
+    setRulesSource(null);
     setStatusBanner(`Removed "${projectName}" from OmniTool switcher (files on disk untouched).`);
   };
 
+  const orderKey = activeProject?.id || '';
+  useEffect(() => {
+    setHandoffSource(null);
+    setRenamingKey(null);
+    setSelectedSessionKey(key => key?.startsWith('claude:') ? null : key);
+  }, [telemetry?.profileKey]);
+  useEffect(() => {
+    const active = telemetry?.usageAlerts || [];
+    setHiddenUsageAlerts(keys => keys.some(key => !active.some(a => a.key === key))
+      ? keys.filter(key => active.some(a => a.key === key)) : keys);
+  }, [telemetry]);
+  const [sortRevision, setSortRevision] = useState(0);
+  const order = useMemo(() => readChatOrder(orderKey), [orderKey, sortRevision]);
+  const saveOrder = (next: ChatOrder) => {
+    try {
+      localStorage.setItem('chat-order:' + orderKey, JSON.stringify(next));
+      setSortRevision(n => n + 1);
+    } catch { setStatusBanner('Could not save chat order.'); }
+  };
+  useEffect(() => {
+    if (!orderKey || !telemetry || telemetry.isDemoData || telemetry.activeProjectPath !== activeProject?.rootPath) return;
+    const known = new Set(order.rows);
+    const fresh = telemetry.sessions.map(chatKey).filter(key => !known.has(key));
+    if (fresh.length) saveOrder({ ...order, rows: [...order.rows, ...fresh] });
+  }, [order, orderKey, telemetry, activeProject?.rootPath]);
   const filteredSessions = useMemo(() => {
-    const list = telemetry?.sessions || [];
+    if (telemetry && !telemetry.isDemoData && telemetry.activeProjectPath !== (activeProject?.rootPath || null)) return [];
+    const list = orderedChats(telemetry?.sessions || [], order);
     return list.filter((s) => {
       // Codex's "Guardian review" threads are automatic approval checks (model codex-auto-review),
       // not chats anyone opens: keep them out of the chat list. The Mind view still shows them
@@ -787,7 +704,7 @@ export default function App() {
       }
       return true;
     });
-  }, [telemetry, vendorFilter, searchQuery]);
+  }, [telemetry, vendorFilter, searchQuery, order, activeProject?.rootPath]);
 
   if (!config) {
     return <div style={{ padding: 32 }}>Loading OmniTool...</div>;
@@ -854,7 +771,7 @@ export default function App() {
             {config.demoTelemetry && telemetry?.isDemoData && <span className="demo-badge" style={{ marginLeft: 6 }}>DEMO DATA</span>}
           </button>
           <button className="skin-pill" onClick={() => setShowSetupCheck(true)} title="What OmniTool found on this computer, with install guides for what is missing">
-            Setup check
+            Setup check{healthError || checks.some(c => c.changed || c.issues.length) ? ' ⚠' : ''}
           </button>
           <button className="skin-pill" onClick={() => setShowSetupModal(true)}>
             Setup &amp; Paths
@@ -1087,7 +1004,7 @@ export default function App() {
               </div>
             )}
             {filteredSessions.map((s) => {
-              const cardKey = `${s.vendor}-${s.id}`;
+              const cardKey = `${s.vendor}:${s.id}`;
               const storageKey = `${s.vendor}:${s.id}`;
               const isRenaming = renamingKey === storageKey;
               const isUnread = (telemetry?.unreadSessionKeys || []).includes(storageKey);
@@ -1095,6 +1012,13 @@ export default function App() {
               return (
                 <div
                   key={cardKey}
+                  draggable={!isRenaming}
+                  onDragStart={e => e.dataTransfer.setData('application/x-omnitool-chat', storageKey)}
+                  onDragOver={e => { if (e.dataTransfer.types.includes('application/x-omnitool-chat')) e.preventDefault(); }}
+                  onDrop={e => {
+                    e.preventDefault();
+                    saveOrder(moveChat(order, e.dataTransfer.getData('application/x-omnitool-chat'), storageKey));
+                  }}
                   className={`session-card clickable ${selectedSessionKey === cardKey ? 'selected' : ''} ${s.status === 'waiting' ? 'asking' : isUnread ? 'unread' : ''}`}
                   onClick={() => {
                     if (!isRenaming) handleLaunch(s.vendor, s.id, false, matchTitle);
@@ -1120,6 +1044,13 @@ export default function App() {
                       <span>{s.title}</span>
                     )}
                     <div style={{ display: 'flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
+                      <button className="icon-mini-btn" title={order.pins.includes(storageKey) ? 'Unpin chat' : 'Pin chat. Drag a chat above another to reorder.'}
+                        aria-pressed={order.pins.includes(storageKey)}
+                        onClick={e => {
+                          e.stopPropagation();
+                          const pins = order.pins.includes(storageKey) ? order.pins.filter(k => k !== storageKey) : [...order.pins, storageKey];
+                          saveOrder({ ...order, pins });
+                        }}>{order.pins.includes(storageKey) ? '\u2605' : '\u2606'}</button>
                       <button
                         className="icon-mini-btn"
                         title="Handoff this chat to Claude, Codex, or Antigravity"
@@ -1429,6 +1360,17 @@ export default function App() {
                         </button>
                       )}
                       {!showingGuide && docs?.wikiConfigPath && (
+                        <button className="mini-btn"
+                          disabled={!docs.wikiBuildAvailable || Boolean(wikiBuild?.running) || !wikiEditable}
+                          title={wikiEditable ? 'Review this article with Claude Sonnet before saving' : 'Open a Markdown article to update it'}
+                          onClick={() => {
+                            const page = currentWiki.current;
+                            if (page && page.id === docs.projectId) setReviewPage({ projectId: page.id, href: page.href });
+                          }}>
+                          Update wiki page
+                        </button>
+                      )}
+                      {!showingGuide && docs?.wikiConfigPath && (
                         <button
                           className="mini-btn"
                           disabled={Boolean(wikiBuild?.running) || !docs.wikiBuildAvailable}
@@ -1514,7 +1456,7 @@ export default function App() {
 
                 {/* TAB 3: PROJECT MIND & LIVE THINKING */}
                 {activeTab === 'thinking' && thinkingViewMode === 'mind' && (
-                  <ProjectMindView
+                  <ProjectMindView key={orderKey + (telemetry?.profileKey || "")}
                     projectName={activeProject?.name || 'OmniTool Project'}
                     projectRoot={activeProject?.workDir || activeProject?.rootPath || ''}
                     theme={(config.theme as string) === 'steam' ? 'antigravity' : config.theme}
@@ -1611,7 +1553,7 @@ export default function App() {
                       <button
                         className="deck-btn"
                         disabled={quotaRefreshing}
-                        title="Asks Antigravity for fresh figures and re-reads the Claude and Codex files. Claude and Codex only write new figures when one of their chats sends a message."
+                        title="Refresh local readings and CLI usage. With no Claude Desktop profile this uses a small Claude CLI request."
                         onClick={async () => {
                           setQuotaRefreshing(true);
                           try {
@@ -1629,7 +1571,7 @@ export default function App() {
                       <div className="y2k-card">
                         <div className="y2k-card-header">
                           <h3>Claude Code</h3>
-                          <span className="vendor-tag claude">plan-limits.json</span>
+                          <span className="vendor-tag claude">{q.claude.sourceNote.startsWith('Claude Desktop') ? 'Desktop' : 'CLI'}</span>
                         </div>
                         <QuotaBar window={q.claude.fiveHour} color="#f59e42" />
                         <QuotaBar window={q.claude.sevenDay} color="#f59e42" />
@@ -1637,14 +1579,14 @@ export default function App() {
                         <QuotaAge
                           at={q.claude.updatedAt}
                           staleAfterMin={15}
-                          staleHint="It may be out of date. OmniTool asks the Claude Code CLI again every 10 minutes while a Claude chat is in use; press Refresh Quotas Now to ask at once."
+                          staleHint="This reading may be stale. Check usage in the signed-in app."
                         />
                       </div>
 
                       <div className="y2k-card">
                         <div className="y2k-card-header">
                           <h3>OpenAI Codex {q.codex.planType ? `(${q.codex.planType.toUpperCase()})` : ''}</h3>
-                          <span className="vendor-tag codex">rollout JSONL</span>
+                          <span className="vendor-tag codex">{q.codex.sourceNote.includes('CLI') ? 'CLI' : 'Chat log'}</span>
                         </div>
                         <QuotaBar window={q.codex.fiveHour} color="#22d3a6" />
                         <QuotaBar window={q.codex.weekly} color="#22d3a6" />
@@ -1695,8 +1637,9 @@ export default function App() {
                           <button
                             className="mini-btn"
                             onClick={() => {
+                              if (!docs || docs.projectId !== activeProject?.id) return;
                               setAgentsMdDraft(docs?.agentsMarkdown || '');
-                              setEditingAgentsMd(true);
+                              setRulesSource(docs);
                             }}
                           >
                             Edit AGENTS.md
@@ -1706,19 +1649,20 @@ export default function App() {
                             <button
                               className="mini-btn"
                               onClick={async () => {
-                                if (!activeProject) return;
-                                const next = await window.omniTool.saveDocFile({
-                                  projectId: activeProject.id,
-                                  target: 'agents',
-                                  content: agentsMdDraft
-                                });
-                                setDocs(next);
-                                setEditingAgentsMd(false);
+                                if (!rulesSource || activeProject?.id !== rulesSource.projectId) return;
+                                try {
+                                  const next = await window.omniTool.saveDocFile({
+                                    projectId: rulesSource.projectId, file: rulesSource.agentsMdPath,
+                                    original: rulesSource.agentsMarkdown, content: agentsMdDraft
+                                  });
+                                  setDocs(next);
+                                  setRulesSource(null);
+                                } catch (err) { setStatusBanner(String(err)); }
                               }}
                             >
                               Save AGENTS.md
                             </button>
-                            <button className="mini-btn" onClick={() => setEditingAgentsMd(false)}>
+                            <button className="mini-btn" onClick={() => setRulesSource(null)}>
                               Cancel
                             </button>
                           </>
@@ -1842,6 +1786,13 @@ export default function App() {
         </div>
       </div>
 
+      {reviewPage && activeProject?.id === reviewPage.projectId && (
+        <WikiReview {...reviewPage} onClose={() => setReviewPage(null)} onSaved={(result) => {
+          setReviewPage(null);
+          setWikiBuild({ running: false, ...result });
+          setStatusBanner(result.ok ? 'Page saved and wiki rebuilt.' : 'Markdown saved. Wiki rebuild failed. See the wiki output.');
+        }} />
+      )}
       {/* Cross-Agent Handoff Modal (Claude <-> Codex <-> Antigravity) */}
       {handoffSource && activeProject && (
         <div className="modal-backdrop" onClick={() => setHandoffSource(null)}>
@@ -1849,7 +1800,7 @@ export default function App() {
             <h2 style={{ marginBottom: 6 }}>Cross-Agent Handoff</h2>
             <p style={{ color: 'var(--text-secondary)', marginBottom: 14, fontSize: 12 }}>
               Saves a handoff brief in the project folder (<code>.hub/handoffs/</code>, never the work folder)
-              pointing at the rules file and the project wiki / Workspace Board, then opens a fresh chat in your
+              pointing at the rules, project plan and wiki, then opens a fresh chat in your
               target agent in <code>{projectWorkDir(activeProject)}</code>.
             </p>
 
@@ -2203,6 +2154,9 @@ export default function App() {
       {/* First-Run / SETUP.md & Dynamic Paths Modal */}
       {showSetupCheck && (
         <SetupCheck
+          checks={checks}
+          healthError={healthError}
+          onVerify={checkHealth}
           env={env}
           guide={guide}
           agentStart={agentStart}
@@ -2210,7 +2164,7 @@ export default function App() {
           projectCount={config.projects.length}
           demo={Boolean(config.demoTelemetry)}
           onOpenGuide={openGuidePage}
-          onRefresh={() => { setEnv(null); window.omniTool.discoverEnvironment().then(setEnv); }}
+          onRefresh={() => { void checkHealth(); setEnv(null); window.omniTool.discoverEnvironment().then(setEnv); }}
           onSetupPaths={() => { setShowSetupCheck(false); setShowSetupModal(true); }}
           onClose={() => { setShowSetupCheck(false); if (!config.projects.length) setShowSetupModal(true); }}
         />
@@ -2540,7 +2494,7 @@ function QuotaBar({
       <div className="quota-meter-top">
         <span>{w.label}</span>
         <strong style={{ fontFamily: 'Consolas, monospace' }}>
-          {!w.available ? 'N/A' : w.resetPassed ? '0% (reset)' : `${pct}% used`}
+          {w.resetPassed ? 'Awaiting update' : !w.available ? 'N/A' : `${pct}% used`}
         </strong>
       </div>
       <div className="quota-track">

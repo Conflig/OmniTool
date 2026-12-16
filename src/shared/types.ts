@@ -1,4 +1,12 @@
 export type VendorId = 'claude' | 'codex' | 'antigravity';
+export interface IntegrationCheck {
+  vendor: VendorId;
+  version: string | null;
+  previous: string | null;
+  changed: boolean;
+  state: 'Verified' | 'Updated' | 'Unverified' | 'Degraded' | 'Broken';
+  issues: string[];
+}
 export type ThemeId = 'antigravity' | 'vista' | 'y2k-chrome' | 'dark-slate' | 'y2k-ice';
 export type LaunchMode = 'deeplink' | 'embedded-rc' | 'cli';
 
@@ -366,6 +374,7 @@ export interface VendorQuotaState {
 }
 
 export interface TelemetrySnapshot {
+  profileKey?: string;
   timestamp: number;
   activeProjectPath: string | null;
   /** rootPath + workDir of the active project (chat cwd filter). */
@@ -413,8 +422,6 @@ export interface ProjectDocsPayload {
   wikiConfigPath: string | null;
   /** True when the OmniTool repo's workspace-wiki skill (builder script) was found. */
   wikiBuildAvailable: boolean;
-  workspaceBoardPath: string;
-  workspaceBoardHtml: string;
   projectSkills: ProjectSkillsStatus;
   extraFiles: Array<{ name: string; relativePath: string; updatedAt: number }>;
   /** Notes in <rootPath>/docs/unfinished: chats that stopped on a usage limit (and agents' own notes). */
@@ -485,4 +492,16 @@ export interface AgentStartReport {
   done: boolean;
   entries: AgentStartEntry[];
   at: number;
+}
+
+export interface WikiArticle {
+  projectId: string;
+  href: string;
+  file: string;
+  original: string;
+}
+
+export interface WikiProposal {
+  markdown: string;
+  issues: string[];
 }

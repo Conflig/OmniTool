@@ -13,9 +13,10 @@ Instead of scraping terminal PTY output or embedding broken webviews, OmniTool d
   - **Codex Desktop** (`ChatGPT.exe` via `codex://threads/new?path=<path>&mode=codex`, `codex://threads/<UUID>`, and `?view=review&diffFilter=last-turn`)
   - **Google Antigravity Desktop** (`Antigravity.exe` + automatic CLI project registration via `agy --new-project` + Windows UI Automation project & conversation selection)
   - All three real desktop windows dock pixel-flush inside OmniTool's right-hand split slot via Win32 owned-window positioning (`GWLP_HWNDPARENT` + DPI-aware `SetWindowPos` + DWM frame compensation) with one-click switching (`Claude` / `Codex` / `Antigravity`), `↻ Sync`, and `Pop Out ↗`.
-- **The Wiki tab replaced the Workspace Board tab** (v1.0.16): a project without a wiki shows how to make one. Each project can have an **icon** (⚙ Project) and can be taken off the list with **✕ Remove** beside the picker (click twice; files stay on disk). Codex's automatic "Guardian review" threads are kept out of the chat list.
-- **Live usage and reliable chat switching** (v1.0.18): Codex usage is asked from the Codex CLI every 5 minutes (free, no message is sent). When Claude's reading is older than 10 minutes, OmniTool asks the Claude Code CLI with one tiny Haiku message (again every 10 minutes while a Claude chat is in use, and when you press **Refresh Quotas Now**), so the figures are right even when you only use the Claude desktop app. Clicking a Claude chat now opens exactly that chat: OmniTool looks up Claude Desktop's own chat id instead of the transcript id, which Claude Desktop ignored for chats it already had.
-- **Honest usage figures** (v1.0.17): the Usage tab shows when each reading was taken and warns when it is old (Claude's figure only updates when a terminal Claude Code chat sends a message). A plan window whose reset time has passed shows 0% (reset) instead of the old figure. Antigravity's bars are named by pool ("Gemini models · weekly limit"), and **Refresh Quotas Now** waits for Antigravity's answer.
+- **Chat list** remembers pins and drag order by project. Claude Desktop chat records are filtered by active account and organization.
+- **Usage** shows the reading source and age. Claude Desktop supplies organization history. A passed reset waits for a new reading. Codex uses recent chat logs and an independent CLI probe.
+- **Setup check** reports version changes and missing launch or chat data. Confirm a version after testing the desktop interactions.
+- **Wiki** remembers where you were. Use **Update wiki page** to review a Sonnet draft before saving. See [the user guide](docs/wiki/Wiki.md).
 - **Unfinished work after a usage limit:** when a Claude or Codex chat stops because its 5-hour or weekly limit ran out, OmniTool writes a short note (asked / done / where it stopped / resume after) into `<project>/docs/unfinished/`, shows it on the Wiki tab with **Done ✓**, puts it at the top of the wiki main page, and removes it when the chat later finishes a turn. At 90% of a plan window with chats working it warns once (banner and toast). Agents can add their own summary to the note. See `docs/TELEMETRY_SPEC.md` section 5.
 - **Project Mind (`ProjectMindView.tsx`, `components/mind/`):**
   - One living map of every Claude, Codex and Antigravity chat working in the project at once: the project core (a lava lamp while agents think, a black hole sized by the plan used), one crystal per agent in its own colour with braided strands (helpers hang off their parent), the files each touches with their `+/−` line counts grouped by folder, its steps, and its readable thinking floating over what it works on, with the agent's name.
@@ -77,17 +78,14 @@ Read SETUP.md and initialize OmniTool on this machine.
 
 ---
 
-## Building the Windows Portable App
+## Building the Windows app
 
 ```powershell
 npm run typecheck
 npm run build:win
 ```
 
-`electron-builder` outputs **two** portable artifacts inside `dist/`:
-
-1. **`dist/win-unpacked/OmniTool.exe`** *(Recommended daily driver)* — Launches in **< 1 second** with zero `%TEMP%` extraction. Pin directly to your Windows taskbar.
-2. **`dist/OmniTool-Portable-<version>.exe`** — Single-file portable archive for sharing and GitHub Releases.
+`electron-builder` produces a per-user installer, a portable download and an unpacked directory. For a stable taskbar pin, install **OmniTool-Setup** and pin **OmniTool** from Start.
 
 See [`docs/PORTABLE_BUILD_GUIDE.md`](docs/PORTABLE_BUILD_GUIDE.md) for details on portable config persistence and icon generation (`scripts/generate-icons.mjs`).
 

@@ -4,16 +4,12 @@ directories:
   buildResources: build
   output: dist
 files:
-  - "!**/.vscode/*"
-  - "!src/*"
-  - "!docs/*"
-  - "!electron.vite.config.*"
-  - "!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}"
-  # Build outputs and the project's own wiki never go into the app (a build into dist-next
-  # would otherwise pack the whole previous dist/ build into app.asar).
-  - "!{dist,dist-next}/**"
-  - "!wiki/**"
+  - "out/**/*"
+  - "package.json"
 extraResources:
+  - from: .claude/skills/workspace-wiki
+    to: workspace-wiki
+    filter: ["assets/**", "templates/**", "scripts/*.py"]
   - from: templates
     to: templates
   - from: resources/icons
@@ -28,9 +24,20 @@ asarUnpack:
 win:
   icon: build/icon.ico
   target:
+    - target: nsis
+      arch:
+        - x64
     - target: portable
       arch:
         - x64
+nsis:
+  artifactName: OmniTool-Setup-${version}.exe
+  oneClick: true
+  perMachine: false
+  createStartMenuShortcut: true
+  createDesktopShortcut: false
+  shortcutName: OmniTool
+  runAfterFinish: false
 portable:
   artifactName: OmniTool-Portable-${version}.exe
 npmRebuild: false

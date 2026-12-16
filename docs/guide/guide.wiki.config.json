@@ -73,6 +73,6 @@
   "fallbackCategory": "start",
   "intro": "How to get <b>OmniTool</b> working: it needs at least one AI helper (Claude, Codex or Antigravity) installed on your PC.",
   "introNote": "{pages} pages. Start with <i>Getting started</i>. Press <kbd>/</kbd> to search.",
-  "footer": "OmniTool getting-started guide. Edit docs/guide/*.md, then rebuild.",
+  "footer": "OmniTool getting-started guide",
   "showSource": false
 }

@@ -20,13 +20,14 @@ export function newProjectMergeState(config: HubConfig | null): ProjectMergeStat
 
 /**
  * Adds to `next.projects` every project that is on disk, is not in `next` (by id or folder)
- * and was not removed in the app. A project the app knew and that is no longer in `next` was
- * removed by the user: it is tombstoned, so a later save does not bring it back.
+ * and was not removed in the app.
  * Returns the projects that were kept from disk. Mutates `next` and `state`.
  */
 export function mergeProjectsFromDisk(next: HubConfig, disk: HubConfig | null, state: ProjectMergeState): ProjectItem[] {
+  next.projects = next.projects.filter(p => !state.removed.has(p.id));
+  if (next.activeProjectId && state.removed.has(next.activeProjectId)) next.activeProjectId = next.projects[0]?.id ?? null;
   const ids = new Set(next.projects.map((p) => p.id));
-  for (const id of state.known) if (!ids.has(id)) state.removed.add(id);
+  // Only an explicit remove action creates a tombstone. A renderer snapshot can be stale.
   const kept: ProjectItem[] = [];
   const folders = new Set(next.projects.map(key));
   for (const p of Array.isArray(disk?.projects) ? disk!.projects : []) {

@@ -7,7 +7,7 @@ description: Continue or prepare an OmniTool cross-agent handoff (the ⇄ button
 
 OmniTool's ⇄ button writes a brief to `<project folder>/.hub/handoffs/handoff-<time>.md` and opens a
 new chat for the target agent in the project's **work folder**. The brief lists the work folder, the
-project folder, the rules file (`AGENTS.md`), the wiki / Workspace Board, the source chat and the
+project folder, the rules file (`AGENTS.md`), the wiki, the source chat and the
 user's note.
 
 ## Receiving a handoff
@@ -18,6 +18,7 @@ user's note.
    the brief describes the past, the files are the truth.
 3. If the brief's "Last Observed Step" or reasoning conflicts with the files, trust the files and say so.
 4. Do not edit or delete the handoff file. Do not write anything into `.hub/` unless asked.
+5. Check the feature against the project folder's `docs/PLAN.md` and `docs/ARCHITECTURE.md`. Record checks and risks in `docs/features/`, link the feature from the architecture, and update reader guidance and Resources before rebuilding.
 
 ## Writing a handoff by hand (when the user asks)
 

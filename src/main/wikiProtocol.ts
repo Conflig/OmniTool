@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 // omnitool-file: protocol for the project Wiki tab.
 //
 // URL path mirrors the absolute path (omnitool-file://local/E:/Projects/X/wiki/index.html), so a wiki
@@ -7,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { protocol } from 'electron';
+import readerScript from '../../.claude/skills/workspace-wiki/assets/reader.js?raw';
 import {
   OMNI_FILE_SCHEME,
   mimeForPath,
@@ -45,10 +47,16 @@ export function isWikiHtmlUrl(rawUrl: string): boolean {
 // current page to OmniTool, keeps wiki-to-wiki navigation inside the frame and hands every other
 // link (files, folders, file:///, http) to OmniTool so it can open them natively.
 const BRIDGE_SCRIPT = `<script data-omnitool-wiki-bridge>
+${readerScript}
 (function () {
   if (window.top === window) return;
   function post(m) { try { m.__omnitoolWiki = true; window.parent.postMessage(m, '*'); } catch (e) {} }
-  function report() { post({ type: 'location', href: location.href, title: document.title || '' }); }
+  function report() {
+    var article = document.querySelector('main article');
+    var kind = article && article.getAttribute('data-wiki-kind');
+    var editable = kind ? kind === 'md' : !!(article && article.querySelector('.body'));
+    post({ type: 'location', href: location.href, title: document.title || '', editable: editable });
+  }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', report); else report();
   window.addEventListener('hashchange', report);
   window.addEventListener('popstate', report);

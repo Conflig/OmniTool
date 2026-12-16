@@ -24,7 +24,7 @@
 </ul></details>
 </nav>
 <main class="content">
-<article><div class="crumbs"><a href="../../index.html">Main page</a> &rsaquo; <a href="../../category/help.html">Help</a></div><h1 class="title">Troubleshooting</h1><p class="meta">Last changed 2026-12-14.</p><div class="toc"><b>Contents</b><ul><li><a href="#a-helper-shows-as-not-found">A helper shows as "not found"</a></li><li><a href="#the-link-opens-nothing">The link opens nothing</a></li><li><a href="#my-chats-do-not-appear">My chats do not appear</a></li><li><a href="#rebuild-wiki-does-nothing-or-says-python-is-missing">"Rebuild wiki" does nothing or says Python is missing</a></li><li><a href="#running-omnitool-from-source-the-doctor">Running OmniTool from source: the doctor</a></li></ul></div><div class="body"><h2 id="a-helper-shows-as-not-found">A helper shows as "not found"<a class="hl" href="#a-helper-shows-as-not-found" title="Link to this section">#</a></h2>
+<article data-wiki-kind="md"><div class="crumbs"><a href="../../index.html">Main page</a> &rsaquo; <a href="../../category/help.html">Help</a></div><h1 class="title">Troubleshooting</h1><p class="meta">Last changed 2026-12-16.</p><div class="toc"><b>Contents</b><ul><li><a href="#a-helper-shows-as-not-found">A helper shows as "not found"</a></li><li><a href="#the-link-opens-nothing">The link opens nothing</a></li><li><a href="#my-chats-do-not-appear">My chats do not appear</a></li><li><a href="#an-app-updated-or-stopped-switching-chats">An app updated or stopped switching chats</a></li><li><a href="#claude-chats-or-usage-are-missing">Claude chats or usage are missing</a></li><li><a href="#rebuild-wiki-does-nothing-or-says-python-is-missing">"Rebuild wiki" does nothing or says Python is missing</a></li><li><a href="#running-omnitool-from-source-the-doctor">Running OmniTool from source: the doctor</a></li></ul></div><div class="body"><h2 id="a-helper-shows-as-not-found">A helper shows as "not found"<a class="hl" href="#a-helper-shows-as-not-found" title="Link to this section">#</a></h2>
 <ol>
 <li>Did you install it? See <a href="CLAUDE.html">Claude</a>, <a href="CODEX.html">Codex</a> or <a href="ANTIGRAVITY.html">Antigravity</a>.</li>
 <li>Did you open it, sign in and <strong>start one chat</strong>? OmniTool reads the log files that first chat creates.</li>
@@ -44,6 +44,12 @@
 <li>Chats appear for a project when they ran in the project folder or its work folder.</li>
 <li>Demo mode is off unless you switched it on. While it is on and no real chat is found, you see demo chats marked <strong>DEMO DATA</strong>; the <strong>Demo: ON / OFF</strong> button in the top bar turns it off.</li>
 </ul>
+<h2 id="an-app-updated-or-stopped-switching-chats">An app updated or stopped switching chats<a class="hl" href="#an-app-updated-or-stopped-switching-chats" title="Link to this section">#</a></h2>
+<p>Open <strong>Setup check</strong> and press <strong>Check again</strong>. An arrow shows the previous and current versions. <strong>Updated</strong> calls for a manual check. <strong>Degraded</strong> means OmniTool could only read some of the data it needs. <strong>Broken</strong> means the launch method is missing.</p>
+<p>Open a project, dock the app in split view, switch between two chats and compare the usage readings. Choose <strong>I tested this version</strong> only if these checks pass. If a check fails, keep the warning and report the app version and failed step.</p>
+<h2 id="claude-chats-or-usage-are-missing">Claude chats or usage are missing<a class="hl" href="#claude-chats-or-usage-are-missing" title="Link to this section">#</a></h2>
+<p>Sign in to Claude Desktop and check the organization in its account menu. OmniTool shows only the chats it can match to the selected Desktop account and organization. A terminal-only conversation may be hidden. Desktop usage is the latest saved sample for that organization. Check its age under <strong>Usage &amp; Quotas</strong>. The Desktop history does not supply reset times.</p>
+<p>The optional wiki editor uses the separate Claude Code sign-in. Check that account before sending an article.</p>
 <h2 id="rebuild-wiki-does-nothing-or-says-python-is-missing">"Rebuild wiki" does nothing or says Python is missing<a class="hl" href="#rebuild-wiki-does-nothing-or-says-python-is-missing" title="Link to this section">#</a></h2>
 <p>Install Python 3 and check <code>python --version</code> and <code>where python</code>. See <a href="PYTHON.html">Python</a>.</p>
 <h2 id="running-omnitool-from-source-the-doctor">Running OmniTool from source: the doctor<a class="hl" href="#running-omnitool-from-source-the-doctor" title="Link to this section">#</a></h2>
@@ -51,7 +57,7 @@
 <pre data-lang="powershell"><code class="language-powershell">npm run doctor</code></pre>
 <p>Lines starting with <code>[OK]</code> are fine. <code>[WARN]</code> lines say what to fix. It only reads; it changes nothing.</p>
 <p>Back to <a href="README.html">Getting started</a>.</p></div><section class="backlinks"><h2>What links here</h2><ul><li><a href="README.html">Getting started</a></li><li><a href="ANTIGRAVITY.html">Install Antigravity</a></li><li><a href="CLAUDE.html">Install Claude</a></li><li><a href="CODEX.html">Install Codex</a></li><li><a href="PYTHON.html">Install Python</a></li></ul></section></article>
-<footer class="foot">OmniTool getting-started guide. Edit docs/guide/*.md, then rebuild.</footer>
+<footer class="foot">OmniTool getting-started guide</footer>
 </main></div>
 <script>window.WIKI_ROOT="../../";</script>
 <script src="../../wiki.js"></script>

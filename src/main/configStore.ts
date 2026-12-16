@@ -1,7 +1,8 @@
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { inspectProjectSkills } from './projectSkills';
+export { syncProjectSkills } from './projectSkills';
 import { app } from 'electron';
 import type { GlobalSkillsReport, HubConfig, ProjectDocsPayload, ProjectItem, ProjectSkillsStatus, VendorId } from '../shared/types';
 import {
@@ -71,7 +72,7 @@ export function normalizeHubConfig(cfg: HubConfig): HubConfig {
               .map((lf) => ({ label: String(lf.label || '').trim() || path.basename(lf.path.trim()), path: lf.path.trim() }))
           : []
       })),
-    activeProjectId: cfg.activeProjectId ?? null
+    activeProjectId: projects.some(p => p?.id === cfg.activeProjectId) ? cfg.activeProjectId : projects[0]?.id ?? null
   };
 }
 
@@ -102,7 +103,7 @@ export async function loadOrCreateDefaultConfig(): Promise<{ config: HubConfig; 
           entry.launchMode = 'deeplink';
           healed = true;
         }
-        if (entry && !entry.binaryPath && liveEnv[vendor].binary) {
+        if (entry && liveEnv[vendor].binary && entry.binaryPath !== liveEnv[vendor].binary) {
           entry.binaryPath = liveEnv[vendor].binary;
           healed = true;
         }
@@ -170,10 +171,11 @@ function readConfigOnDisk(configPath: string): HubConfig | null {
  * added there from outside while OmniTool ran (they are added to `config` in memory too), unless
  * the user removed that project in the app. Other fields are written as OmniTool holds them.
  */
-export function saveHubConfig(config: HubConfig): string {
+export function saveHubConfig(config: HubConfig, removedId?: string): string {
   const { configPath } = resolveConfigFilePath();
   if (!Array.isArray(config.projects)) config.projects = [];
   if (!projectMergeState) projectMergeState = newProjectMergeState(config);
+  if (removedId) projectMergeState.removed.add(removedId);
   mergeProjectsFromDisk(config, readConfigOnDisk(configPath), projectMergeState);
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
   const tmp = `${configPath}.tmp`;
@@ -245,144 +247,6 @@ export function scaffoldWikiConfigIfMissing(project: ProjectItem): string | null
   return dest;
 }
 
-export function inspectProjectSkills(projectRoot: string): ProjectSkillsStatus {
-  const claudeSkills = path.join(projectRoot, '.claude', 'skills');
-  const agentsSkills = path.join(projectRoot, '.agents', 'skills');
-  const hasClaude = fs.existsSync(claudeSkills);
-  const hasAgents = fs.existsSync(agentsSkills);
-
-  if (!hasClaude && !hasAgents) {
-    return {
-      hasClaudeSkills: false,
-      hasAgentsSkills: false,
-      synced: true,
-      needsSync: false,
-      skillCount: 0,
-      summary: 'No project-local skills'
-    };
-  }
-
-  let sameRealPath = false;
-  if (hasClaude && hasAgents) {
-    try {
-      const r1 = fs.realpathSync(claudeSkills).toLowerCase();
-      const r2 = fs.realpathSync(agentsSkills).toLowerCase();
-      sameRealPath = r1 === r2;
-    } catch {}
-  }
-
-  let count = 0;
-  try {
-    const dirToCount = hasAgents ? agentsSkills : claudeSkills;
-    count = fs.readdirSync(dirToCount, { withFileTypes: true }).filter((d) => !d.name.startsWith('.')).length;
-  } catch {}
-
-  if (hasClaude && hasAgents && sameRealPath) {
-    return {
-      hasClaudeSkills: true,
-      hasAgentsSkills: true,
-      synced: true,
-      needsSync: false,
-      skillCount: count,
-      summary: `${count} project skill${count === 1 ? '' : 's'} synced (.claude ↔ .agents)`
-    };
-  }
-
-  if (hasClaude && !hasAgents) {
-    return {
-      hasClaudeSkills: true,
-      hasAgentsSkills: false,
-      synced: false,
-      needsSync: true,
-      skillCount: count,
-      summary: `${count} skill${count === 1 ? '' : 's'} in .claude/skills only (Codex & Antigravity miss them)`
-    };
-  }
-
-  if (!hasClaude && hasAgents) {
-    return {
-      hasClaudeSkills: false,
-      hasAgentsSkills: true,
-      synced: false,
-      needsSync: true,
-      skillCount: count,
-      summary: `${count} skill${count === 1 ? '' : 's'} in .agents/skills only (Claude misses them)`
-    };
-  }
-
-  return {
-    hasClaudeSkills: true,
-    hasAgentsSkills: true,
-    synced: false,
-    needsSync: true,
-    skillCount: count,
-    summary: 'Separate .claude/skills and .agents/skills folders (not linked)'
-  };
-}
-
-export function syncProjectSkills(projectRoot: string): { ok: boolean; message: string; status: ProjectSkillsStatus } {
-  const claudeSkills = path.join(projectRoot, '.claude', 'skills');
-  const agentsSkills = path.join(projectRoot, '.agents', 'skills');
-  const hasClaude = fs.existsSync(claudeSkills);
-  const hasAgents = fs.existsSync(agentsSkills);
-
-  const linkDir = (linkPath: string, targetPath: string) => {
-    fs.mkdirSync(path.dirname(linkPath), { recursive: true });
-    if (process.platform === 'win32') {
-      execFileSync('cmd.exe', ['/c', 'mklink', '/J', linkPath, targetPath], { stdio: 'ignore' });
-    } else {
-      fs.symlinkSync(targetPath, linkPath, 'dir');
-    }
-  };
-
-  try {
-    if (!hasClaude && !hasAgents) {
-      return { ok: true, message: 'No project-local skills folders found to sync.', status: inspectProjectSkills(projectRoot) };
-    }
-
-    if (hasClaude && !hasAgents) {
-      linkDir(agentsSkills, claudeSkills);
-      return {
-        ok: true,
-        message: 'Linked .agents/skills -> .claude/skills (now visible to Claude, Codex & Antigravity).',
-        status: inspectProjectSkills(projectRoot)
-      };
-    }
-
-    if (!hasClaude && hasAgents) {
-      linkDir(claudeSkills, agentsSkills);
-      return {
-        ok: true,
-        message: 'Linked .claude/skills -> .agents/skills (now visible to Claude, Codex & Antigravity).',
-        status: inspectProjectSkills(projectRoot)
-      };
-    }
-
-    // Both exist — check if already linked
-    const current = inspectProjectSkills(projectRoot);
-    if (current.synced) {
-      return { ok: true, message: 'Project skills are already synced.', status: current };
-    }
-
-    // Merge missing skills from .claude/skills -> .agents/skills, back up .claude/skills, and link
-    fs.cpSync(claudeSkills, agentsSkills, { recursive: true, force: false });
-    const backup = `${claudeSkills}.backup-${Date.now()}`;
-    fs.renameSync(claudeSkills, backup);
-    linkDir(claudeSkills, agentsSkills);
-    return {
-      ok: true,
-      message: `Merged & linked .claude/skills -> .agents/skills (backup saved at ${path.basename(backup)}).`,
-      status: inspectProjectSkills(projectRoot)
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      message: `Failed syncing project skills: ${(err as Error).message}`,
-      status: inspectProjectSkills(projectRoot)
-    };
-  }
-}
-
 export function createSessionHandoffFile(
   project: ProjectItem,
   info: {
@@ -401,10 +265,8 @@ export function createSessionHandoffFile(
   const workDir = getProjectWorkDir(project);
   const agentsMd = resolveAgentsMdPath(project);
   const wikiIndex = resolveWikiIndexPath(project);
-  const boardPath = path.join(project.rootPath, project.docsDir || 'docs', 'Workspace Board.html');
-  const hasBoard = fs.existsSync(boardPath);
   fs.mkdirSync(handoffsDir, { recursive: true });
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const handoffPath = path.join(handoffsDir, `handoff-${stamp}.md`);
   const overview = resolveProjectOverviewPath(project);
 
@@ -415,7 +277,6 @@ export function createSessionHandoffFile(
     `- **OmniTool Project Folder:** \`${project.rootPath}\``,
     `- **Rules File:** \`${agentsMd.source === 'none' ? 'AGENTS.md' : agentsMd.fullPath}\` (read first)`,
     ...(wikiIndex ? [`- **Project Wiki:** \`${wikiIndex}\``] : []),
-    ...(hasBoard ? [`- **Workspace Board:** \`${boardPath}\``] : []),
     `- **From Agent:** ${info.sourceVendor.toUpperCase()} (${info.sourceModel || 'default'}) — "${info.sourceTitle}"`,
     `- **Target Agent:** ${info.targetVendor.toUpperCase()}`,
     `- **Created:** ${new Date().toISOString()}`,
@@ -437,9 +298,11 @@ export function createSessionHandoffFile(
   lines.push(
     '## Instructions for Receiving Agent',
     '',
-    `1. Read the rules file above first${hasBoard || wikiIndex ? ', then skim the project wiki / Workspace Board' : ''} (plus \`${overview.label}\` in the project folder if present).`,
+    `1. Read the rules file above first${wikiIndex ? ', then skim the project wiki' : ''} (plus \`${overview.label}\` in the project folder if present).`,
     `2. Work in \`${workDir}\`. Inspect git status or recent files there to verify the current state before editing.`,
-    '3. Continue the task and record durable notes where the rules file says project knowledge belongs.'
+    '3. Check docs/PLAN.md and docs/ARCHITECTURE.md in the project folder. Flag missing goals, conflicts and risks.',
+    '4. Verify the feature against the plan, update docs/features/<feature>.md and link it from docs/ARCHITECTURE.md. Record evidence and gaps.',
+    '5. Update the current reader instructions and Resources as needed, then rebuild the wiki.'
   );
 
   fs.writeFileSync(handoffPath, lines.join('\n') + '\n', 'utf8');
@@ -463,7 +326,11 @@ export function scaffoldProjectDocsIfMissing(project: ProjectItem): void {
     fs.writeFileSync(destPath, content, 'utf8');
   };
 
-  applyTemplate('Workspace Board.html', path.join(docsPath, 'Workspace Board.html'));
+  applyTemplate('Overview.md', path.join(docsPath, 'Overview.md'));
+  const projectDocs = path.join(project.rootPath, 'docs');
+  fs.mkdirSync(path.join(projectDocs, 'features'), { recursive: true });
+  applyTemplate('PLAN.md', path.join(projectDocs, 'PLAN.md'));
+  applyTemplate('ARCHITECTURE.md', path.join(projectDocs, 'ARCHITECTURE.md'));
   // Scaffolding only ever writes into rootPath. When the work folder is a separate repo with its own
   // AGENTS.md, a template AGENTS.md in rootPath would shadow the real rules, so skip both rule files.
   if (resolveAgentsMdPath(project).source !== 'workDir') {
@@ -472,83 +339,10 @@ export function scaffoldProjectDocsIfMissing(project: ProjectItem): void {
   }
 }
 
-const IMAGE_MIME_BY_EXT: Record<string, string> = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-  '.svg': 'image/svg+xml',
-  '.bmp': 'image/bmp',
-  '.ico': 'image/x-icon',
-  '.avif': 'image/avif'
-};
-
-function resolveLocalAssetToDataUri(rawRef: string, projectRoot: string, docsPath: string): string | null {
-  const trimmed = (rawRef || '').trim();
-  if (
-    !trimmed ||
-    /^(https?:|data:|blob:|mailto:|javascript:|#|\/\/)/i.test(trimmed)
-  ) {
-    return null;
-  }
-
-  let cleaned = trimmed.split('#')[0].split('?')[0];
-  try {
-    cleaned = decodeURIComponent(cleaned);
-  } catch {}
-  if (cleaned.startsWith('file:///')) {
-    cleaned = cleaned.replace(/^file:\/\/\//, '');
-  }
-
-  const ext = path.extname(cleaned).toLowerCase();
-  const mime = IMAGE_MIME_BY_EXT[ext];
-  if (!mime) return null;
-
-  const candidates = path.isAbsolute(cleaned)
-    ? [cleaned]
-    : [path.resolve(docsPath, cleaned), path.resolve(projectRoot, cleaned)];
-
-  for (const candidate of candidates) {
-    try {
-      if (fs.existsSync(candidate)) {
-        const stat = fs.statSync(candidate);
-        if (stat.isFile() && stat.size <= 15 * 1024 * 1024) {
-          const b64 = fs.readFileSync(candidate).toString('base64');
-          return `data:${mime};base64,${b64}`;
-        }
-      }
-    } catch {}
-  }
-  return null;
-}
-
-function inlineLocalBoardAssets(html: string, projectRoot: string, docsPath: string): string {
-  if (!html) return html;
-  // 1. Inline <img src="..."> / <source srcset="..."> local image references
-  let out = html.replace(
-    /(<(?:img|source)\b[^>]*?\bsrc\s*=\s*)(["'])([^"']+)\2/gi,
-    (full, prefix: string, quote: string, srcVal: string) => {
-      const dataUri = resolveLocalAssetToDataUri(srcVal, projectRoot, docsPath);
-      return dataUri ? `${prefix}${quote}${dataUri}${quote}` : full;
-    }
-  );
-  // 2. Inline CSS url(...) local image references
-  out = out.replace(
-    /url\(\s*(["']?)([^)"']+)\1\s*\)/gi,
-    (full, quote: string, urlVal: string) => {
-      const dataUri = resolveLocalAssetToDataUri(urlVal, projectRoot, docsPath);
-      return dataUri ? `url(${quote}${dataUri}${quote})` : full;
-    }
-  );
-  return out;
-}
-
 export function readProjectDocs(project: ProjectItem): ProjectDocsPayload {
   const docsPath = path.join(project.rootPath, project.docsDir || 'docs');
   const resolvedOverview = resolveProjectOverviewPath(project);
   const overviewPath = resolvedOverview.fullPath;
-  const workspaceBoardPath = path.join(docsPath, 'Workspace Board.html');
   const agentsMd = resolveAgentsMdPath(project);
   const agentsMdPath = agentsMd.fullPath;
   const workDir = getProjectWorkDir(project);
@@ -602,15 +396,6 @@ export function readProjectDocs(project: ProjectItem): ProjectDocsPayload {
     wikiConfigPath: resolveWikiConfigPath(project),
     wikiBuildAvailable: Boolean(resolveWorkspaceWikiSkillDir()),
     wikiIndexUrl: wikiIndexPath ? pathToOmniFileUrl(wikiIndexPath) : null,
-    workspaceBoardPath,
-    workspaceBoardHtml: inlineLocalBoardAssets(
-      safeRead(
-        workspaceBoardPath,
-        `<html><body style="background:#0b0b0c;color:#9898a0;font-family:sans-serif;padding:24px;"><h3>No Workspace Board.html yet</h3><p>Click <b>Scaffold Missing Docs</b> in OmniTool or ask any agent to generate <code>docs/Workspace Board.html</code>.</p></body></html>`
-      ),
-      project.rootPath,
-      docsPath
-    ),
     // Agents load project skills from where the chat starts, so inspect the work folder.
     projectSkills: inspectProjectSkills(workDir),
     extraFiles: extraFiles.sort((a, b) => b.updatedAt - a.updatedAt),

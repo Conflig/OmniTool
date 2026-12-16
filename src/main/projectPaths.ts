@@ -97,6 +97,7 @@ export const OMNI_FILE_HOST = 'local';
 export function pathToOmniFileUrl(absPath: string): string {
   const clean = path.resolve(stripExtendedWinPrefix(absPath));
   const segments = clean.split(/[\\/]+/).filter((s) => s.length > 0);
+  if (process.platform === 'win32' && clean.startsWith('\\\\')) segments.unshift('_unc');
   const encoded = segments.map((s, i) =>
     i === 0 && /^[a-zA-Z]:$/.test(s) ? s : encodeURIComponent(s)
   );
@@ -137,6 +138,9 @@ export function urlToLocalPath(rawUrl: string): string | null {
   }
   if (decoded.includes('\0')) return null;
   if (process.platform === 'win32') {
+    if (u.protocol === OMNI_FILE_SCHEME + ':' && /^\/_unc\/[^/]+\/[^/]+/.test(decoded)) {
+      return path.normalize('\\\\' + decoded.slice(6).replace(/\//g, '\\'));
+    }
     const m = decoded.match(/^\/([a-zA-Z]:)(\/.*)?$/);
     if (!m) return null;
     return path.normalize(`${m[1]}${(m[2] || '/').replace(/\//g, '\\')}`);

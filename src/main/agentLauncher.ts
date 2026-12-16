@@ -8,7 +8,8 @@ import type { HubConfig, LaunchRequest, LaunchResult } from '../shared/types';
 import { DesktopDockManager } from './desktopDockManager';
 import { findAntigravityDesktopExe } from './resolveEnvironment';
 import { getProjectWorkDir, normalizeFsPath, pathsMatchProject } from './projectPaths';
-import { findClaudeDesktopChat } from './claudeDesktopSessions';
+import { startTerminal } from './terminalLaunch';
+import { readClaudeScope, type ClaudeDesktopChat } from './claudeDesktopSessions';
 
 export function isProjectRegisteredInAntigravity(projectPath: string, agyDataDir?: string | null): boolean {
   if (!projectPath) return false;
@@ -28,7 +29,7 @@ export function isProjectRegisteredInAntigravity(projectPath: string, agyDataDir
     try {
       db = new DatabaseSync(dbPath, { readOnly: true });
       const rows = db
-        .prepare('SELECT workspace_uris FROM conversation_summaries ORDER BY last_modified_time DESC LIMIT 120')
+        .prepare('SELECT workspace_uris FROM conversation_summaries ORDER BY last_modified_time DESC')
         .all() as Array<{ workspace_uris?: string }>;
       for (const r of rows) {
         if (!r.workspace_uris) continue;
@@ -99,11 +100,11 @@ export class AgentLauncher {
       // Claude Desktop only switches to a chat it already has when the link carries its own chat id
       // ("local_..."); with the transcript id it stays on the chat that was open. Look the id up in
       // Claude Desktop's chat list. Chats it does not have (started in a terminal) keep the transcript id.
-      let desktopChat: ReturnType<typeof findClaudeDesktopChat> = null;
+      let desktopChat: ClaudeDesktopChat | null = null;
       if (req.sessionId) {
-        try {
-          desktopChat = findClaudeDesktopChat(req.sessionId);
-        } catch {}
+        const scope = readClaudeScope();
+        desktopChat = scope?.chats.get(req.sessionId.toLowerCase()) ?? null;
+        if (scope && !desktopChat) return { ok: false, mode: 'deeplink', message: 'This chat is unavailable in the active Claude Desktop account.' };
         const params = new URLSearchParams({ session: desktopChat?.desktopId || req.sessionId });
         deepLink = `claude://code/continue?${params.toString()}`;
       } else {
@@ -155,28 +156,7 @@ export class AgentLauncher {
 
     // Visible interactive terminal fallback if Claude Desktop isn't installed
     if (agentCfg.binaryPath) {
-      // --remote-control: the chat can be continued from the Claude phone/web app (Jakub, 2026-12-14).
-      const cliArgs = [...(req.sessionId ? ['--resume', req.sessionId] : []), '--remote-control'];
-      if (process.platform === 'win32') {
-        const child = spawn('cmd.exe', ['/c', 'start', '""', agentCfg.binaryPath, ...cliArgs], {
-          cwd: req.projectPath,
-          detached: true,
-          stdio: 'ignore'
-        });
-        child.unref();
-      } else {
-        const child = spawn(agentCfg.binaryPath, cliArgs, {
-          cwd: req.projectPath,
-          detached: true,
-          stdio: 'ignore'
-        });
-        child.unref();
-      }
-      return {
-        ok: true,
-        mode: 'cli',
-        message: `Launched Claude CLI in ${req.projectPath}`
-      };
+      return startTerminal(agentCfg.binaryPath, req);
     }
 
     return {
@@ -230,27 +210,7 @@ export class AgentLauncher {
 
     // Visible interactive terminal fallback if Codex Desktop isn't installed
     if (agentCfg.binaryPath) {
-      const cliArgs = req.sessionId ? ['resume', req.sessionId] : ['-C', req.projectPath];
-      if (process.platform === 'win32') {
-        const child = spawn('cmd.exe', ['/c', 'start', '""', agentCfg.binaryPath, ...cliArgs], {
-          cwd: req.projectPath,
-          detached: true,
-          stdio: 'ignore'
-        });
-        child.unref();
-      } else {
-        const child = spawn(agentCfg.binaryPath, cliArgs, {
-          cwd: req.projectPath,
-          detached: true,
-          stdio: 'ignore'
-        });
-        child.unref();
-      }
-      return {
-        ok: true,
-        mode: 'cli',
-        message: `Launched Codex CLI in ${req.projectPath}`
-      };
+      return startTerminal(agentCfg.binaryPath, req);
     }
 
     return {
@@ -278,6 +238,7 @@ export class AgentLauncher {
               detached: true,
               stdio: 'ignore'
             });
+            await new Promise<void>((ok, fail) => { child.once('spawn', ok); child.once('error', fail); });
             child.unref();
           } else {
             await shell.openExternal('antigravity://');
@@ -290,6 +251,7 @@ export class AgentLauncher {
             detached: true,
             stdio: 'ignore'
           });
+          await new Promise<void>((ok, fail) => { child.once('spawn', ok); child.once('error', fail); });
           child.unref();
           dockStatus = await this.dockManager.dockVendor('antigravity', 4, 300);
         }
@@ -364,29 +326,7 @@ export class AgentLauncher {
 
     // 2. Fallback: open visible terminal with agy CLI if Antigravity Desktop is not installed
     if (agentCfg.binaryPath) {
-      // --remote-control: "Create a remote connection for the CLI session on start up", so the chat
-      // can be continued remotely (Jakub, 2026-12-14).
-      const cliArgs = [...(req.sessionId ? ['--conversation', req.sessionId] : []), '--remote-control'];
-      if (process.platform === 'win32') {
-        const child = spawn('cmd.exe', ['/c', 'start', '""', agentCfg.binaryPath, ...cliArgs], {
-          cwd: req.projectPath,
-          detached: true,
-          stdio: 'ignore'
-        });
-        child.unref();
-      } else {
-        const child = spawn(agentCfg.binaryPath, cliArgs, {
-          cwd: req.projectPath,
-          detached: true,
-          stdio: 'ignore'
-        });
-        child.unref();
-      }
-      return {
-        ok: true,
-        mode: 'cli',
-        message: `Antigravity Desktop not found; launched agy CLI in ${req.projectPath}`
-      };
+      return startTerminal(agentCfg.binaryPath, req);
     }
 
     return {

@@ -1,8 +1,12 @@
-# Project Instructions (`AGENTS.md`)
+# {{PROJECT_NAME}} instructions
 
-- **User-Facing Project Overview (`docs/Workspace Board.html`):** `docs/Workspace Board.html` is this project's main visual documentation page for the user inside OmniTool. Whenever the user asks to **add something to the docs**, **update project docs**, **update the overview**, or **document a feature/note/diagram/link**, update `docs/Workspace Board.html` directly.
-- **Link, Don't Duplicate:** Keep `docs/Workspace Board.html` as a clean visual hub that links directly to real project files, docs, scripts, and `docs/assets/` images (for example `<a href="../src/index.ts">` or `<a href="./architecture.md">`) instead of copying whole files into it.
-- **Project Wiki:** If `wiki/index.html` exists, it is built from the Markdown docs by `wiki.config.json` (workspace-wiki skill): edit the Markdown sources and rebuild instead of editing the generated HTML.
-- **Start of Every New Chat:** Read `docs/Workspace Board.html` (plus `docs/README.md` or `README.md` if present) at the start of a new conversation to understand the project's goals, structure, and links before planning or editing.
-- **Shared Knowledge Lives in Repo Docs, Not Private Agent Memory:** Claude, Codex, and Antigravity cannot see each other's private memory — record durable decisions, traps, and architecture notes in repo docs and link them on `docs/Workspace Board.html`.
-- Do not commit secrets, `.env` files, or personal machine paths.
+## Every feature
+Claude, Codex and Antigravity follow these steps for each feature. Use the OmniTool project folder for docs even when code lives in a separate work folder.
+- Before work, read `docs/PLAN.md` and `docs/ARCHITECTURE.md`. Identify the plan item, acceptance checks, dependencies and possible conflicts. Flag any missing plan or conflict to Jakub. Never change approved goals to make the implementation appear compliant.
+- Before finishing, compare the actual change and test results against that plan. Create or update one Markdown file per feature in `docs/features/`. Record the plan item, behavior, affected components and resources, checks and results, risks, gaps and next steps. Clearly label unverified work.
+- Update `docs/ARCHITECTURE.md` with the feature's place in the system, interfaces and dependencies, and link its Markdown file. Update progress in `docs/PLAN.md` only where supported by evidence. Report unresolved deviations and missing checks to Jakub.
+- Keep the wiki focused on what a user can do today. Update the relevant reader page and Resources for every new or changed asset. Keep agent notes, plans, verification logs and superseded designs out of navigation and search. Rebuild the wiki after documentation changes.
+
+Use the workspace-wiki skill. Publish current user instructions from docs/Overview.md and docs/wiki/. Update the Resources inventory when assets change. Edit Markdown and rebuild with wiki.config.json. Never edit generated HTML.
+
+Keep secrets and personal paths out of project files.

@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ActiveWorkerDetail, QuotaWindow, SessionSummary } from '../../shared/types';
 import { pathsMatchAnyRoot } from '../projectPaths';
+import { mindContext } from './mindTrail';
+import type { ClaudeScope } from '../claudeDesktopSessions';
 import { readRecentCompleteJsonlLines } from './jsonlTail';
 
 export interface ClaudeWatchResult {
@@ -37,7 +39,7 @@ function cwdToClaudeSlug(cwd: string): string {
   return cwd.replace(/[^a-zA-Z0-9_-]/g, '-');
 }
 
-export function pollClaudeTelemetry(claudeDataDir: string | null, projectRoots: string[]): ClaudeWatchResult {
+export function pollClaudeTelemetry(claudeDataDir: string | null, projectRoots: string[], scope?: ClaudeScope | null): ClaudeWatchResult {
   const emptyQuota: ClaudeWatchResult['quota'] = {
     updatedAt: null,
     fiveHour: { label: '5-Hour Session', usedPercent: 0, resetsAtIso: null, available: false },
@@ -46,13 +48,13 @@ export function pollClaudeTelemetry(claudeDataDir: string | null, projectRoots: 
   };
 
   if (!claudeDataDir || !fs.existsSync(claudeDataDir)) {
-    return { sessions: [], workers: [], quota: emptyQuota };
+    return { sessions: [], workers: [], quota: scope?.quota ?? emptyQuota };
   }
 
   // 1. Read zero-API-cost quota from ~/.claude/state/plan-limits.json
   const planLimitsPath = path.join(claudeDataDir, 'state', 'plan-limits.json');
-  let quota = emptyQuota;
-  if (fs.existsSync(planLimitsPath)) {
+  let quota = scope?.quota ?? emptyQuota;
+  if (!scope && fs.existsSync(planLimitsPath)) {
     try {
       const parsed = JSON.parse(fs.readFileSync(planLimitsPath, 'utf8'));
       const fh = parsed?.five_hour;
@@ -148,6 +150,8 @@ export function pollClaudeTelemetry(claudeDataDir: string | null, projectRoots: 
 
     for (const file of files) {
       const sessionId = file.replace(/\.jsonl$/, '');
+      const chat = scope?.chats.get(sessionId.toLowerCase());
+      if (scope && !chat) continue;
       const fullPath = path.join(projDir, file);
       let stat: fs.Stats;
       try {
@@ -159,7 +163,7 @@ export function pollClaudeTelemetry(claudeDataDir: string | null, projectRoots: 
       const lines = readRecentCompleteJsonlLines(fullPath);
       if (lines.length === 0) continue;
 
-      const recordCwd: string = lines.find(l => typeof l.cwd === 'string')?.cwd || projectRoots[0];
+      const recordCwd: string = lines.find(l => typeof l.cwd === 'string')?.cwd || liveSessionMap.get(sessionId)?.cwd || '';
       if (!pathsMatchAnyRoot(recordCwd, projectRoots)) continue;
 
       let modelId = 'claude-opus-5-5';
@@ -245,7 +249,7 @@ export function pollClaudeTelemetry(claudeDataDir: string | null, projectRoots: 
 
       const liveInfo = liveSessionMap.get(sessionId);
       const status: 'working' | 'waiting' | 'idle' = liveInfo ? liveInfo.status : 'idle';
-      const title = (liveInfo?.name || aiTitle || firstUserPrompt || 'Claude Chat').trim();
+      const title = (chat?.title || liveInfo?.name || aiTitle || firstUserPrompt || 'Claude Chat').trim();
       const modelLabel = formatClaudeModelLabel(modelId);
       const displayActivity =
         status === 'waiting' && liveInfo?.waitingFor
@@ -256,7 +260,7 @@ export function pollClaudeTelemetry(claudeDataDir: string | null, projectRoots: 
         id: sessionId,
         vendor: 'claude',
         title,
-        rawTitle: liveInfo?.name || aiTitle || '',
+        rawTitle: chat?.title || liveInfo?.name || aiTitle || '',
         cwd: recordCwd,
         model: modelLabel,
         status,
@@ -269,6 +273,7 @@ export function pollClaudeTelemetry(claudeDataDir: string | null, projectRoots: 
       });
 
       if (liveInfo || Date.now() - stat.mtimeMs < 15 * 60 * 1000) {
+        const context = mindContext(lines, 'claude');
         workers.push({
           id: sessionId,
           vendor: 'claude',
@@ -287,8 +292,8 @@ export function pollClaudeTelemetry(claudeDataDir: string | null, projectRoots: 
           outputTokens: totalOut,
           thinkingTokens: totalThinking,
           cachedTokens: totalCached,
-          contextUsed: totalIn + totalCached,
-          contextMax: 200000,
+          contextUsed: context?.used ?? null,
+          contextMax: context?.window ?? null,
           thinkingText: thinkingText || 'Waiting for next completed API reply block (Claude interactive JSONL flushes summarized thinking per reply)...',
           thinkingSource: thinkingText ? 'summarized' : 'none',
           currentToolOrFile: currentTool,
@@ -340,5 +345,5 @@ export function pollClaudeTelemetry(claudeDataDir: string | null, projectRoots: 
   }
 
   sessions.sort((a, b) => b.updatedAt - a.updatedAt);
-  return { sessions: sessions.slice(0, 25), workers, quota };
+  return { sessions, workers, quota };
 }
