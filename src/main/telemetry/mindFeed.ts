@@ -17,6 +17,7 @@ import type {
   TelemetrySnapshot,
   VendorId
 } from '../../shared/types';
+import { isForegroundChatSession } from '../projectPaths';
 import { claudeUsage, mindContext, mindTrail, slimClaudeRecord, textParts, unwrapPastes } from './mindTrail';
 
 type Rec = Record<string, any>;
@@ -214,7 +215,24 @@ export function buildMindSnapshot(
   const chosen = telemetry.sessions
     .filter((s) => s.transcriptPath && (live(s) || s.updatedAt >= since))
     .sort((a, b) => Number(live(b)) - Number(live(a)) || b.updatedAt - a.updatedAt);
-  const foreground = chosen.filter((s) => !s.parentId || !chosen.some((p) => p.vendor === s.vendor && p.id === s.parentId)).slice(0, MAX_AGENTS);
+  // Keep spawned subagents/guardians out of top-level foreground agents; if an active child's parent
+  // chat is older than `since`, pull that parent in from `telemetry.sessions` so the helper stays linked.
+  const fgMap = new Map<string, SessionSummary>();
+  for (const s of chosen) {
+    if (isForegroundChatSession(s)) fgMap.set(`${s.vendor}:${s.id}`, s);
+  }
+  for (const s of chosen) {
+    if (!isForegroundChatSession(s) && s.parentId) {
+      const pKey = `${s.vendor}:${s.parentId}`;
+      if (!fgMap.has(pKey)) {
+        const parent = telemetry.sessions.find((p) => p.vendor === s.vendor && p.id === s.parentId && p.transcriptPath);
+        if (parent) fgMap.set(pKey, parent);
+      }
+    }
+  }
+  const foreground = Array.from(fgMap.values())
+    .sort((a, b) => Number(live(b)) - Number(live(a)) || b.updatedAt - a.updatedAt)
+    .slice(0, MAX_AGENTS);
   const agents: MindAgent[] = [];
   const trail: MindTrailEvent[] = [];
 
@@ -249,19 +267,29 @@ export function buildMindSnapshot(
         trail.push(...h.trail);
       }
     }
-    // Codex threads this one spawned (thread_spawn_edges), with their own transcripts.
-    for (const child of chosen.filter((c) => c.vendor === 'codex' && c.parentId === s.id).slice(0, MAX_HELPERS_PER_AGENT)) {
-      const ckey = `${key}/${child.id}`;
-      const cgot = read(child, ckey, child.title);
-      if (!cgot) continue;
-      const status: MindAgent['status'] = child.status === 'working' || child.status === 'waiting' ? 'running' : 'completed';
-      agents.push({
-        key: ckey, vendor: 'codex', sessionId: child.id, parentKey: key, role: child.workerRole === 'guardian' ? 'guardian' : 'subagent',
-        name: child.title, rawTitle: child.rawTitle, model: child.model, status, updatedAt: child.updatedAt, lastEventAt: lastAt(cgot.raw),
-        step: status === 'running' ? stepOf(cgot.raw) : undefined, report: status === 'completed' ? reportOf(cgot.raw) : undefined,
-        brief: cgot.raw.find((e) => e.kind === 'ask')?.text, context: mindContext(cgot.entry.records, 'codex'), plan: agent.plan
-      });
-      trail.push(...cgot.owned);
+    // Codex (thread_spawn_edges) and Antigravity (parent_conversation_id / raw_summary) child sessions, with their own transcripts.
+    if (s.vendor === 'codex' || s.vendor === 'antigravity') {
+      for (const child of chosen.filter((c) => c.vendor === s.vendor && c.parentId === s.id).slice(0, MAX_HELPERS_PER_AGENT)) {
+        const ckey = `${key}/${child.id}`;
+        const cgot = read(child, ckey, child.title);
+        if (!cgot) continue;
+        const cworker = workerById.get(`${child.vendor}:${child.id}`);
+        let ccontext =
+          child.vendor === 'antigravity'
+            ? cworker?.contextUsed && cworker.contextMax
+              ? { used: cworker.contextUsed, window: cworker.contextMax, estimated: false }
+              : null
+            : mindContext(cgot.entry.records, child.vendor);
+        if (!ccontext && child.vendor === 'antigravity') ccontext = mindContext(cgot.entry.records, 'antigravity');
+        const status: MindAgent['status'] = child.status === 'working' || child.status === 'waiting' ? 'running' : 'completed';
+        agents.push({
+          key: ckey, vendor: child.vendor, sessionId: child.id, parentKey: key, role: child.workerRole === 'guardian' ? 'guardian' : 'subagent',
+          name: child.title, rawTitle: child.rawTitle, model: child.model, status, updatedAt: child.updatedAt, lastEventAt: lastAt(cgot.raw),
+          step: status === 'running' ? stepOf(cgot.raw) : undefined, report: status === 'completed' ? reportOf(cgot.raw) : undefined,
+          brief: cgot.raw.find((e) => e.kind === 'ask')?.text, context: ccontext, plan: agent.plan
+        });
+        trail.push(...cgot.owned);
+      }
     }
   }
   trail.sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));

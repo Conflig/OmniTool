@@ -418,6 +418,10 @@ export default function App() {
     const nextDocs = await window.omniTool.readDocs(projectId);
     setDocs(nextDocs);
     setRulesSource(null);
+    const syncRes = await window.omniTool.syncDockedProject(projectId).catch(() => null);
+    if (syncRes?.switched && syncRes.message) {
+      setStatusBanner(syncRes.message);
+    }
   };
 
   const handleLaunch = async (vendor: VendorId, sessionId?: string, reviewMode?: boolean, sessionTitle?: string) => {
@@ -614,7 +618,10 @@ export default function App() {
     await updateConfig({ projects });
     setProjSettingsDraft(null);
     const refreshed = await window.omniTool.readDocs(cleaned.id);
-    if (refreshed && cleaned.id === activeProject?.id) setDocs(refreshed);
+    if (refreshed && cleaned.id === activeProject?.id) {
+      setDocs(refreshed);
+      void window.omniTool.syncDockedProject(cleaned.id).catch(() => null);
+    }
     setStatusBanner(`Saved settings for "${cleaned.name}".`);
   };
 
@@ -679,6 +686,9 @@ export default function App() {
     setSelectedSessionKey(null);
     setRulesSource(null);
     setStatusBanner(`Removed "${projectName}" from OmniTool switcher (files on disk untouched).`);
+    if (res.config.activeProjectId) {
+      void window.omniTool.syncDockedProject(res.config.activeProjectId).catch(() => null);
+    }
   };
 
   const orderKey = activeProject?.id || '';
@@ -703,17 +713,19 @@ export default function App() {
   useEffect(() => {
     if (!orderKey || !telemetry || telemetry.isDemoData || telemetry.activeProjectPath !== activeProject?.rootPath) return;
     const known = new Set(order.rows);
-    const fresh = telemetry.sessions.map(chatKey).filter(key => !known.has(key));
+    const fresh = telemetry.sessions
+      .filter((s) => !s.isSubagent && s.workerRole !== 'subagent' && s.workerRole !== 'guardian')
+      .map(chatKey)
+      .filter(key => !known.has(key));
     if (fresh.length) saveOrder({ ...order, rows: [...order.rows, ...fresh] });
   }, [order, orderKey, telemetry, activeProject?.rootPath]);
   const filteredSessions = useMemo(() => {
     if (telemetry && !telemetry.isDemoData && telemetry.activeProjectPath !== (activeProject?.rootPath || null)) return [];
     const list = orderedChats(telemetry?.sessions || [], order);
     return list.filter((s) => {
-      // Codex's "Guardian review" threads are automatic approval checks (model codex-auto-review),
-      // not chats anyone opens: keep them out of the chat list. The Mind view still shows them
-      // as short-lived helpers while they run.
-      if (s.workerRole === 'guardian') return false;
+      // Spawned subagents/child workflows and Codex "Guardian review" threads are helpers,
+      // not top-level chats: keep them out of the sidebar chat list while Project Mind shows them.
+      if (s.isSubagent || s.workerRole === 'subagent' || s.workerRole === 'guardian') return false;
       if (vendorFilter !== 'all' && s.vendor !== vendorFilter) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -2259,6 +2271,17 @@ export default function App() {
                 Start agent apps with OmniTool
                 <span style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>
                   (desktop apps only; one already running is left alone; parked behind OmniTool)
+                </span>
+              </label>
+              <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, fontSize: 12.5, color: 'var(--text-primary)' }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(config.antigravityTurboPermissions)}
+                  onChange={(e) => setConfig({ ...config, antigravityTurboPermissions: e.target.checked })}
+                />
+                Force Antigravity full command permissions (Turbo)
+                <span style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>
+                  (sets docked Antigravity preset to Turbo — run all commands without restrictions, and passes --dangerously-skip-permissions to agy CLI)
                 </span>
               </label>
             </div>

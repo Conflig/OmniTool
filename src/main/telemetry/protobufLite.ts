@@ -157,3 +157,69 @@ export function decodeAgyGenMetadata(blob: Uint8Array | Buffer): DecodedAgyGenMe
     modelLabel
   };
 }
+
+export interface DecodedAgySummaryMetadata {
+  agentName: string | null;
+  parentConversationId: string | null;
+  rootConversationId: string | null;
+  subagentType: string | null;
+  subagentRole: string | null;
+  workflowParentId: string | null;
+  workflowRole: string | null;
+}
+
+/**
+ * Decodes `conversation_summaries.raw_summary` field 17 (`TrajectorySummaryMetadata`):
+ *  - f17.f4.f1: agent name (e.g. "image-generator", "self")
+ *  - f17.f5: direct parent conversation ID (`invoke_subagent`)
+ *  - f17.f6: root conversation ID (equals conversation_id on main chats; equals parent/root ID on subagents & workflow children)
+ *  - f17.f8: subagent descriptor (f1=type_name, f2=role title)
+ *  - f17.f12.f1: workflow agent descriptor (f1=parent conversation ID, f4=role title)
+ */
+export function decodeAgySummaryMetadata(blob: Uint8Array | Buffer): DecodedAgySummaryMetadata | null {
+  const rootFields = parseMessageFields(blob instanceof Uint8Array ? blob : new Uint8Array(blob));
+  const f17 = rootFields.find((f) => f.fieldNo === 17 && f.bytes);
+  if (!f17?.bytes) return null;
+
+  let agentName: string | null = null;
+  let parentConversationId: string | null = null;
+  let rootConversationId: string | null = null;
+  let subagentType: string | null = null;
+  let subagentRole: string | null = null;
+  let workflowParentId: string | null = null;
+  let workflowRole: string | null = null;
+
+  for (const field of parseMessageFields(f17.bytes)) {
+    if (field.fieldNo === 4 && field.bytes) {
+      const a = parseMessageFields(field.bytes).find((x) => x.fieldNo === 1 && x.bytes);
+      agentName = decodeUtf8(a?.bytes) || agentName;
+    } else if (field.fieldNo === 5 && field.bytes) {
+      parentConversationId = decodeUtf8(field.bytes) || parentConversationId;
+    } else if (field.fieldNo === 6 && field.bytes) {
+      rootConversationId = decodeUtf8(field.bytes) || rootConversationId;
+    } else if (field.fieldNo === 8 && field.bytes) {
+      for (const s of parseMessageFields(field.bytes)) {
+        if (s.fieldNo === 1 && s.bytes) subagentType = decodeUtf8(s.bytes) || subagentType;
+        if (s.fieldNo === 2 && s.bytes) subagentRole = decodeUtf8(s.bytes) || subagentRole;
+      }
+    } else if (field.fieldNo === 12 && field.bytes) {
+      const wf = parseMessageFields(field.bytes).find((x) => x.fieldNo === 1 && x.bytes);
+      if (wf?.bytes) {
+        for (const w of parseMessageFields(wf.bytes)) {
+          if (w.fieldNo === 1 && w.bytes) workflowParentId = decodeUtf8(w.bytes) || workflowParentId;
+          if (w.fieldNo === 4 && w.bytes) workflowRole = decodeUtf8(w.bytes) || workflowRole;
+        }
+      }
+    }
+  }
+
+  return {
+    agentName,
+    parentConversationId,
+    rootConversationId,
+    subagentType,
+    subagentRole,
+    workflowParentId,
+    workflowRole
+  };
+}

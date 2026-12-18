@@ -13,7 +13,7 @@ Read this file before modifying **OmniTool**.
    - OmniTool never scrapes ANSI terminal screens or forces vendor webviews that break Google/Anthropic/OpenAI sign-in.
    - **Claude Desktop** launches/resumes via verified `claude://` OS deep links (`claude://code/new?folder=...`, `claude://code/continue?session=...`). For `continue`, send Claude Desktop's own chat id (`local_<uuid>`), looked up read-only in its `claude-code-sessions/**/local_*.json` records by `cliSessionId` (`src/main/claudeDesktopSessions.ts`); with the transcript id Claude Desktop does not switch to a chat it already has. Use the transcript id only when no record exists. Note: `q` parameters starting with `/` are rejected by Claude Desktop's URL parser—never pass `/` prompts.
    - **OpenAI Codex Desktop** (`ChatGPT.exe`) launches/resumes via verified `codex://` OS deep links (`codex://threads/new?path=...&mode=codex`, `codex://threads/<UUID>`, optional `?view=review&diffFilter=last-turn`). Never append `?model=` or `?window=new`.
-   - **Google Antigravity Desktop** (`Antigravity.exe`) launches natively, automatically registers brand-new projects via `agy --new-project --model flash_lite` when absent from `conversation_summaries.db`, and selects conversations/projects inside the docked window via Windows UI Automation (`UIAutomationClient`).
+   - **Google Antigravity Desktop** (`Antigravity.exe`) launches natively, automatically registers brand-new projects via `agy --new-project --model flash_lite` when absent from `conversation_summaries.db`, and selects conversations/projects (plus the optional **Turbo** permissions preset when `HubConfig.antigravityTurboPermissions` is enabled) inside the docked window via Windows UI Automation (`UIAutomationClient`).
    - All three desktop windows dock into OmniTool's right-hand split slot via `src/main/desktopDockManager.ts` using Win32 owned-window positioning (`GWLP_HWNDPARENT`, DPI-aware `screen.dipToScreenRect`, DWM extended frame compensation) and always release/park windows cleanly when modals open or OmniTool exits.
 
 3. **Strictly Read-Only, Non-Intrusive Telemetry:**
@@ -43,13 +43,14 @@ Read this file before modifying **OmniTool**.
 - `src/shared/types.ts` — Shared TypeScript contracts across Main, Preload, and Renderer.
 - `src/main/index.ts` — Electron entry point, window lifecycle, live `Workspace Board.html` auto-refresh, and IPC handlers.
 - `src/main/configStore.ts` — Portable-aware config loader/saver (MSIX protocol auto-healing, in-memory migration of new fields), project scaffolder (starter docs + `wiki.config.json`), AGENTS.md/wiki resolution, in-memory Board asset inlining, cross-agent handoff writer, and per-project skills sync.
-- `src/main/projectPaths.ts` — Electron-free path helpers: project roots (rootPath/workDir/linkedFolders), `resolveInsideRoots` guard, `omnitool-file:` URL ↔ path, MIME table, repo-root walk-up, project-name checks.
+- `src/main/projectPaths.ts` — Electron-free path helpers: project roots (rootPath/workDir/linkedFolders), `fileUriToFsPath` / `\\E:\` normalization, `isForegroundChatSession`, `resolveInsideRoots` guard, `omnitool-file:` URL ↔ path, MIME table, repo-root walk-up, project-name checks.
 - `src/main/globalSkills.ts` — Electron-free per-skill linker for OmniTool skills + global skills (dry-run check, conflicts, repoint, dangling cleanup).
 - `src/main/wikiProtocol.ts` — `omnitool-file:` protocol handler, injected wiki navigation bridge, and debounced `wiki/` watcher.
 - `src/main/resolveEnvironment.ts` — Dynamic binary, MSIX/Win32 protocol, `\\?\`-safe path normalization, SQLite, and workspace discovery.
 - `src/main/desktopDockManager.ts` — Persistent Win32 C# helper for DPI-aware desktop window docking and `UIAutomationClient` chat/project selection.
 - `src/main/claudeDesktopSessions.ts` — Electron-free, read-only lookup of Claude Desktop's chat id for a transcript id.
-- `src/main/agentLauncher.ts` — Deep-link dispatcher, `agy --new-project` CLI registration, and desktop dock coordinator.
+- `src/main/antigravityProjects.ts` — Electron-free, read-only lookup of Antigravity 2.x registered project names (`~/.gemini/config/projects/*.json`) and conversation titles.
+- `src/main/agentLauncher.ts` — Deep-link dispatcher, docked Antigravity project sync, `agy --new-project` CLI registration fallback, and desktop dock coordinator.
 - `src/main/notificationManager.ts` — Dynamic `.ico` taskbar icon color switcher, Windows overlay badges, taskbar flashing, and clickable toast alerts.
 - `src/main/telemetry/` — Real-time read-only watchers (`claudeWatcher.ts`, `codexWatcher.ts`, `antigravityWatcher.ts`, `protobufLite.ts`, `telemetryEngine.ts`), plus `claudeUsageProbe.ts` (asks the Claude CLI for plan usage with one tiny message) and `codexUsageProbe.ts` (asks OmniTool's own short-lived `codex app-server` for plan usage).
 - `src/preload/index.ts` & `index.d.ts` — Context-isolated `window.omniTool` bridge.
@@ -57,6 +58,17 @@ Read this file before modifying **OmniTool**.
 - `templates/` — Starter `Workspace Board.html`, `AGENTS.md`, `CLAUDE.md` for new projects.
 - `.claude/skills/` — OmniTool-owned skills (`workspace-board-author`, `workspace-wiki`, `agent-handoff`), linked per skill into every user's skills folders. `.agents/skills` is a local, git-ignored junction to it.
 - `docs/` — Architecture, verified telemetry schemas, global/project skills guide, and portable build instructions.
+
+---
+
+## Antigravity Command Permissions & Execution Rules
+
+Markdown instructions (`AGENTS.md` / `GEMINI.md`) cannot override Antigravity's host security boundary on their own, so OmniTool pairs an opt-in launcher setting with sandbox-friendly command rules:
+
+- **Force full command permissions in OmniTool (opt-in):** Enable **Setup & Paths -> Force Antigravity full command permissions (Turbo)** (`antigravityTurboPermissions` in `config.local.json`). When turned on, OmniTool selects the **`Turbo`** preset (*"Run all commands without restrictions."*) on Antigravity Desktop's New Conversation composer via UI Automation (without writing to `~/.gemini`) and passes `--dangerously-skip-permissions` to `agy` CLI launches.
+- **Keep commands auto-runnable when running in `Auto`:**
+  - Run workspace builds, tests, and wiki scripts with `BypassSandbox: false` first; only set `BypassSandbox: true` on the single command that genuinely needs network access, port binding, or an external folder (`pnpm install`, `git push`, etc.).
+  - Invoke binaries directly (`npm run build`, `python ...`) without `$()` command substitutions, backticks, or wrapper binaries, so any `"Always allow"` prefix rule continues matching without re-prompting.
 
 ---
 

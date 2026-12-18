@@ -56,6 +56,7 @@ const omniToolApi = {
   setEmbedBounds: (bounds: EmbedBoundsPayload) => ipcRenderer.invoke('hub:embed:setBounds', bounds),
   dockDesktopApp: (vendor: VendorId) => ipcRenderer.invoke('hub:dock:attach', vendor),
   undockDesktopApp: (restoreRect = true) => ipcRenderer.invoke('hub:dock:undock', restoreRect),
+  syncDockedProject: (projectId?: string) => ipcRenderer.invoke('hub:dock:syncProject', projectId),
   getDockStatus: () => ipcRenderer.invoke('hub:dock:getStatus'),
   onDockStatus: (cb: (status: DockStatus) => void) => {
     const handler = (_e: unknown, status: DockStatus) => cb(status);

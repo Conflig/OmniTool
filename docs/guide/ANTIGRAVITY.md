@@ -43,6 +43,21 @@ OmniTool also uses `agy` quietly to **register your project** with Antigravity b
 
 - The app: the `antigravity://` registration, or `%LOCALAPPDATA%\Programs\antigravity\Antigravity.exe`.
 - The CLI: on your PATH, in `%LOCALAPPDATA%\agy\bin`, or in `%USERPROFILE%\.local\bin`.
-- Your chats: in `%USERPROFILE%\.gemini\antigravity-cli` (read-only).
+- Your chats: in `%USERPROFILE%\.gemini\antigravity` and `%USERPROFILE%\.gemini\antigravity-cli` (read-only).
+
+## Allow commands without approval prompts
+
+Antigravity's default **Auto** permission preset still asks before running commands outside its sandbox, touching a separate work/wiki folder, or using the network. Markdown rules (`AGENTS.md` / `GEMINI.md`) cannot bypass Antigravity's host security settings on their own, so use either OmniTool's built-in option or Antigravity's settings:
+
+### Option A — Force Turbo from OmniTool (easiest)
+1. In OmniTool, click **⚙ Setup & Paths** in the top bar.
+2. Under **Auto-Discovered Local Agents**, check **Force Antigravity full command permissions (Turbo)** and click **Save Settings**.
+3. Whenever OmniTool opens a new Antigravity chat or switches the docked Antigravity project, it automatically selects Antigravity's **Turbo** preset (*"Run all commands without restrictions."*), and passes `--dangerously-skip-permissions` to `agy` CLI terminal launches.
+
+### Option B — Change Antigravity Desktop's global defaults
+1. In Antigravity Desktop, click **Settings** at the bottom-left of the sidebar (or switch the composer's permissions pill next to the project picker from **Auto** to **Turbo**).
+2. Set **Tool Execution Policy** (Auto-Execution Policy) to **Always Proceed**.
+3. Set **Non-Workspace File Access** to **Allow** (needed when code lives in a work folder separate from the OmniTool project folder) and **Internet Access Policy** to **Allow** if you want network commands to run unattended.
+4. Optionally turn **Terminal Sandbox** off if local build tools fail inside the Windows sandbox.
 
 Problems? See [Troubleshooting](TROUBLESHOOTING.md). Back to [Getting started](README.md).

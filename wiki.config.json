@@ -1,11 +1,49 @@
 {
   "title": "OmniTool",
-  "subtitle": "User guide",
+  "subtitle": "Guide, plan & architecture",
   "out": "wiki",
   "projectRoot": ".",
-  "showSource": false,
+  "showSource": true,
   "sources": [
-    { "root": "docs", "mount": "docs", "include": ["guide/README.md", "guide/CLAUDE.md", "guide/CODEX.md", "guide/ANTIGRAVITY.md", "guide/PYTHON.md", "guide/TROUBLESHOOTING.md", "wiki/**/*.md"] }
+    {
+      "root": "docs",
+      "mount": "docs",
+      "include": [
+        "guide/README.md",
+        "guide/CLAUDE.md",
+        "guide/CODEX.md",
+        "guide/ANTIGRAVITY.md",
+        "guide/PYTHON.md",
+        "guide/TROUBLESHOOTING.md",
+        "wiki/**/*.md",
+        "PLAN.md",
+        "ARCHITECTURE.md",
+        "TELEMETRY_SPEC.md",
+        "GLOBAL_SKILLS_AND_TEMPLATES.md",
+        "PORTABLE_BUILD_GUIDE.md",
+        "features/antigravity-sync.md",
+        "features/windows-updates.md",
+        "features/windows-release.md",
+        "features/desktop-compatibility.md",
+        "features/chat-lists.md",
+        "features/usage-readings.md",
+        "features/project-safety.md",
+        "features/wiki-publishing.md",
+        "features/wiki-reading.md",
+        "features/wiki-review.md",
+        "features/feature-records.md"
+      ]
+    },
+    {
+      "root": ".",
+      "mount": "",
+      "include": [
+        "README.md",
+        "SETUP.md",
+        "AGENTS.md",
+        "THIRD_PARTY_NOTICES.md"
+      ]
+    }
   ],
   "pages": [
     { "path": "docs/guide/README.md", "name": "Getting started" },
@@ -15,15 +53,76 @@
     { "path": "docs/guide/CLAUDE.md", "name": "Claude" },
     { "path": "docs/guide/CODEX.md", "name": "Codex" },
     { "path": "docs/guide/ANTIGRAVITY.md", "name": "Antigravity" },
-    { "path": "docs/guide/PYTHON.md", "name": "Python" }
+    { "path": "docs/guide/PYTHON.md", "name": "Python" },
+    { "path": "docs/PLAN.md", "name": "Project plan" },
+    { "path": "docs/ARCHITECTURE.md", "name": "System architecture" },
+    { "path": "docs/TELEMETRY_SPEC.md", "name": "Telemetry specification" },
+    { "path": "docs/GLOBAL_SKILLS_AND_TEMPLATES.md", "name": "Projects root & skills" },
+    { "path": "docs/PORTABLE_BUILD_GUIDE.md", "name": "Windows & portable builds" },
+    { "path": "README.md", "name": "Repository overview" },
+    { "path": "SETUP.md", "name": "Setup runbook" },
+    { "path": "AGENTS.md", "name": "Agent engineering rules" },
+    { "path": "THIRD_PARTY_NOTICES.md", "name": "Third-party notices" },
+    { "path": "docs/features/antigravity-sync.md", "name": "Antigravity subagents & project sync" },
+    { "path": "docs/features/windows-updates.md", "name": "Windows updates" },
+    { "path": "docs/features/windows-release.md", "name": "Windows release & packaging" },
+    { "path": "docs/features/desktop-compatibility.md", "name": "Desktop compatibility & launching" },
+    { "path": "docs/features/chat-lists.md", "name": "Chat order & Claude accounts" },
+    { "path": "docs/features/usage-readings.md", "name": "Usage readings" },
+    { "path": "docs/features/project-safety.md", "name": "Project settings & file safety" },
+    { "path": "docs/features/wiki-publishing.md", "name": "Wiki publishing & Resources" },
+    { "path": "docs/features/wiki-reading.md", "name": "Wiki reading position" },
+    { "path": "docs/features/wiki-review.md", "name": "Wiki Sonnet review" },
+    { "path": "docs/features/feature-records.md", "name": "Feature records workflow" }
   ],
   "categories": [
-    { "id": "use", "name": "Using OmniTool", "slug": "getting-started", "blurb": "Find a project, open a chat or update a page.", "match": ["docs/wiki/**", "docs/guide/README.md", "docs/guide/TROUBLESHOOTING.md"] },
-    { "id": "install", "name": "Installation", "slug": "install", "blurb": "Set up your helpers and wiki tools.", "match": ["docs/guide/**"] },
-    { "id": "resources", "name": "Resources", "slug": "resources", "blurb": "Open the app icons, status badges and project assets." }
+    {
+      "id": "use",
+      "name": "Using OmniTool",
+      "slug": "getting-started",
+      "blurb": "Find a project, open a chat or update a page.",
+      "match": ["docs/wiki/**", "docs/guide/README.md", "docs/guide/TROUBLESHOOTING.md"]
+    },
+    {
+      "id": "install",
+      "name": "Installation",
+      "slug": "install",
+      "blurb": "Set up your helpers and wiki tools.",
+      "match": ["docs/guide/**"]
+    },
+    {
+      "id": "reference",
+      "name": "Plan & Architecture",
+      "slug": "plan-architecture",
+      "blurb": "Project plan, system architecture, telemetry schemas, build guides and engineering rules.",
+      "match": [
+        "docs/PLAN.md",
+        "docs/ARCHITECTURE.md",
+        "docs/TELEMETRY_SPEC.md",
+        "docs/GLOBAL_SKILLS_AND_TEMPLATES.md",
+        "docs/PORTABLE_BUILD_GUIDE.md",
+        "README.md",
+        "SETUP.md",
+        "AGENTS.md",
+        "THIRD_PARTY_NOTICES.md"
+      ]
+    },
+    {
+      "id": "features",
+      "name": "Features & Fixes",
+      "slug": "features-fixes",
+      "blurb": "Verified feature records, implementation checks and open gaps.",
+      "match": ["docs/features/**"]
+    },
+    {
+      "id": "resources",
+      "name": "Resources",
+      "slug": "resources",
+      "blurb": "Open the app icons, status badges and project assets."
+    }
   ],
   "resources": { "dir": "docs/resources", "track": ["resources/icons", "docs/assets"] },
-  "intro": "Choose a project to see its chats, wiki and live activity in one window.",
-  "introNote": "Press <kbd>/</kbd> to search this guide.",
-  "footer": "OmniTool user guide"
+  "intro": "Choose a project to see its chats, wiki and live activity in one window. Browse user guides, the project plan, architecture specs, and feature &amp; fix records below.",
+  "introNote": "{pages} pages. Press <kbd>/</kbd> to search.",
+  "footer": "OmniTool project wiki"
 }

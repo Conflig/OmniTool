@@ -61,6 +61,8 @@ export interface HubConfig {
   notificationsEnabled?: boolean;
   /** Start the installed agent desktop apps when OmniTool starts (default true). */
   launchAgentsOnStart?: boolean;
+  /** Opt-in: select Antigravity's "Turbo" (run all commands without restrictions) preset on new docked chats and pass --dangerously-skip-permissions to agy CLI. */
+  antigravityTurboPermissions?: boolean;
   /** Mind view display settings (remembered between runs). */
   mind?: MindSettings;
   /**
@@ -461,6 +463,7 @@ export interface LaunchRequest {
   sessionTitle?: string;
   prompt?: string;
   reviewMode?: boolean;
+  antigravityTurbo?: boolean;
 }
 
 export interface LaunchResult {

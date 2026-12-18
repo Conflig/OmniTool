@@ -24,7 +24,7 @@
 </ul></details>
 </nav>
 <main class="content">
-<article data-wiki-kind="md"><div class="crumbs"><a href="../../index.html">Main page</a> &rsaquo; <a href="../../category/install.html">Install a helper</a></div><h1 class="title">Antigravity (Google)</h1><p class="meta">Last changed 2026-12-14.</p><div class="toc"><b>Contents</b><ul><li><a href="#1-the-desktop-app-recommended">1. The desktop app (recommended)</a></li><li><a href="#2-the-agy-cli-optional">2. The agy CLI (optional)</a></li><li><a href="#check-that-it-works">Check that it works</a></li><li><a href="#where-omnitool-finds-it">Where OmniTool finds it</a></li></ul></div><div class="body"><p>You sign in with a Google account (personal Free, Pro or Ultra plan; business sign-in is also possible). Google Workspace accounts do not include Antigravity plans.</p>
+<article data-wiki-kind="md"><div class="crumbs"><a href="../../index.html">Main page</a> &rsaquo; <a href="../../category/install.html">Install a helper</a></div><h1 class="title">Antigravity (Google)</h1><p class="meta">Last changed 2026-12-19.</p><div class="toc"><b>Contents</b><ul><li><a href="#1-the-desktop-app-recommended">1. The desktop app (recommended)</a></li><li><a href="#2-the-agy-cli-optional">2. The agy CLI (optional)</a></li><li><a href="#check-that-it-works">Check that it works</a></li><li><a href="#where-omnitool-finds-it">Where OmniTool finds it</a></li><li><a href="#allow-commands-without-approval-prompts">Allow commands without approval prompts</a></li><ul><li><a href="#option-a--force-turbo-from-omnitool-easiest">Option A — Force Turbo from OmniTool (easiest)</a></li><li><a href="#option-b--change-antigravity-desktops-global-defaults">Option B — Change Antigravity Desktop's global defaults</a></li></ul></ul></div><div class="body"><p>You sign in with a Google account (personal Free, Pro or Ultra plan; business sign-in is also possible). Google Workspace accounts do not include Antigravity plans.</p>
 <h2 id="1-the-desktop-app-recommended">1. The desktop app (recommended)<a class="hl" href="#1-the-desktop-app-recommended" title="Link to this section">#</a></h2>
 <ol>
 <li>Download: <a href="https://antigravity.google/download" target="_blank" rel="noopener" class="ext">https://antigravity.google/download</a>. Choose <strong>Antigravity App</strong> for Windows, x64 or ARM64 (needs Windows 10 64-bit or Windows 11).</li>
@@ -52,8 +52,23 @@
 <ul>
 <li>The app: the <code>antigravity://</code> registration, or <code>%LOCALAPPDATA%\Programs\antigravity\Antigravity.exe</code>.</li>
 <li>The CLI: on your PATH, in <code>%LOCALAPPDATA%\agy\bin</code>, or in <code>%USERPROFILE%\.local\bin</code>.</li>
-<li>Your chats: in <code>%USERPROFILE%\.gemini\antigravity-cli</code> (read-only).</li>
+<li>Your chats: in <code>%USERPROFILE%\.gemini\antigravity</code> and <code>%USERPROFILE%\.gemini\antigravity-cli</code> (read-only).</li>
 </ul>
+<h2 id="allow-commands-without-approval-prompts">Allow commands without approval prompts<a class="hl" href="#allow-commands-without-approval-prompts" title="Link to this section">#</a></h2>
+<p>Antigravity's default <strong>Auto</strong> permission preset still asks before running commands outside its sandbox, touching a separate work/wiki folder, or using the network. Markdown rules (<code>AGENTS.md</code> / <code>GEMINI.md</code>) cannot bypass Antigravity's host security settings on their own, so use either OmniTool's built-in option or Antigravity's settings:</p>
+<h3 id="option-a--force-turbo-from-omnitool-easiest">Option A — Force Turbo from OmniTool (easiest)<a class="hl" href="#option-a--force-turbo-from-omnitool-easiest" title="Link to this section">#</a></h3>
+<ol>
+<li>In OmniTool, click <strong>⚙ Setup &amp; Paths</strong> in the top bar.</li>
+<li>Under <strong>Auto-Discovered Local Agents</strong>, check <strong>Force Antigravity full command permissions (Turbo)</strong> and click <strong>Save Settings</strong>.</li>
+<li>Whenever OmniTool opens a new Antigravity chat or switches the docked Antigravity project, it automatically selects Antigravity's <strong>Turbo</strong> preset (<em>"Run all commands without restrictions."</em>), and passes <code>--dangerously-skip-permissions</code> to <code>agy</code> CLI terminal launches.</li>
+</ol>
+<h3 id="option-b--change-antigravity-desktops-global-defaults">Option B — Change Antigravity Desktop's global defaults<a class="hl" href="#option-b--change-antigravity-desktops-global-defaults" title="Link to this section">#</a></h3>
+<ol>
+<li>In Antigravity Desktop, click <strong>Settings</strong> at the bottom-left of the sidebar (or switch the composer's permissions pill next to the project picker from <strong>Auto</strong> to <strong>Turbo</strong>).</li>
+<li>Set <strong>Tool Execution Policy</strong> (Auto-Execution Policy) to <strong>Always Proceed</strong>.</li>
+<li>Set <strong>Non-Workspace File Access</strong> to <strong>Allow</strong> (needed when code lives in a work folder separate from the OmniTool project folder) and <strong>Internet Access Policy</strong> to <strong>Allow</strong> if you want network commands to run unattended.</li>
+<li>Optionally turn <strong>Terminal Sandbox</strong> off if local build tools fail inside the Windows sandbox.</li>
+</ol>
 <p>Problems? See <a href="TROUBLESHOOTING.html">Troubleshooting</a>. Back to <a href="README.html">Getting started</a>.</p></div><section class="backlinks"><h2>What links here</h2><ul><li><a href="README.html">Getting started</a></li><li><a href="TROUBLESHOOTING.html">Troubleshooting</a></li></ul></section></article>
 <footer class="foot">OmniTool getting-started guide</footer>
 </main></div>

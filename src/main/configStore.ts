@@ -60,6 +60,7 @@ export function normalizeHubConfig(cfg: HubConfig): HubConfig {
     schemaVersion: 1,
     projectsRoot: typeof cfg.projectsRoot === 'string' ? cfg.projectsRoot : '',
     globalSkillsDir: typeof cfg.globalSkillsDir === 'string' ? cfg.globalSkillsDir : '',
+    antigravityTurboPermissions: Boolean(cfg.antigravityTurboPermissions),
     projects: projects
       .filter((p) => p && typeof p.rootPath === 'string')
       .map((p) => ({
@@ -128,6 +129,7 @@ export async function loadOrCreateDefaultConfig(): Promise<{ config: HubConfig; 
     // Off by default: a new user should never mistake simulated agents for real ones.
     demoTelemetry: false,
     launchAgentsOnStart: true,
+    antigravityTurboPermissions: false,
     agents: {
       claude: {
         enabled: Boolean(env.claude.protocolRegistered || env.claude.binary),

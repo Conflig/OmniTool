@@ -11,7 +11,47 @@ export function stripExtendedWinPrefix(p: string): string {
   } else if (cleaned.startsWith('\\\\?\\')) {
     cleaned = cleaned.slice(4);
   }
+  // Malformed two-slash file://E:/... URIs often turn into \\E:\... on Windows; a real UNC host never contains ':'.
+  const malformedDrive = cleaned.match(/^\\\\+([a-zA-Z]:(?:[\\/]|$).*)$/);
+  if (malformedDrive) {
+    cleaned = malformedDrive[1];
+  }
   return cleaned;
+}
+
+/**
+ * Converts a local path or file: URI (including malformed two-slash `file://E:/...` or `file://e%3A/...`
+ * URIs written by `agy --new-project` on Windows, and `\\E:\...` paths) into a clean filesystem path.
+ */
+export function fileUriToFsPath(raw: string): string {
+  let cleaned = stripExtendedWinPrefix(raw);
+  if (!cleaned) return '';
+  if (/^file:/i.test(cleaned)) {
+    let rest = cleaned.replace(/^file:\/\//i, '');
+    try {
+      rest = decodeURIComponent(rest);
+    } catch {}
+    const winDrive = rest.match(/^\/+([a-zA-Z]:(?:[\\/]|$).*)$/) || rest.match(/^([a-zA-Z]:(?:[\\/]|$).*)$/);
+    if (winDrive) {
+      cleaned = winDrive[1];
+    } else if (rest.startsWith('/')) {
+      cleaned = process.platform === 'win32' ? rest.replace(/^\/+/, '') : rest;
+    } else if (process.platform === 'win32' && rest.includes('/')) {
+      // Real UNC file://server/share/... (host has no ':')
+      cleaned = '\\\\' + rest.replace(/\//g, '\\');
+    } else {
+      cleaned = rest;
+    }
+  }
+  return stripExtendedWinPrefix(cleaned);
+}
+
+/** True when a session is a top-level user conversation rather than a spawned subagent or review guardian. */
+export function isForegroundChatSession(
+  s: { isSubagent?: boolean; workerRole?: 'foreground' | 'subagent' | 'guardian' } | null | undefined
+): boolean {
+  if (!s) return false;
+  return !s.isSubagent && s.workerRole !== 'subagent' && s.workerRole !== 'guardian';
 }
 
 export function normalizeFsPath(p: string): string {
@@ -106,9 +146,11 @@ export function pathToOmniFileUrl(absPath: string): string {
 
 /** Converts an omnitool-file: or file: URL to an absolute path. Returns null for any other shape. */
 export function urlToLocalPath(rawUrl: string): string | null {
+  // Pre-normalize malformed two-slash Windows drive URLs (file://E:/... or file://e%3A/...) so WHATWG URL does not reject '%3A' in hostname.
+  const normalizedUrl = (rawUrl || '').replace(/^file:\/\/([a-zA-Z](?::|%3[aA]))(?=\/|$|#|\?)/i, 'file:///$1');
   let u: URL;
   try {
-    u = new URL(rawUrl);
+    u = new URL(normalizedUrl);
   } catch {
     return null;
   }
@@ -118,10 +160,22 @@ export function urlToLocalPath(rawUrl: string): string | null {
     pathname = u.pathname;
   } else if (u.protocol === 'file:') {
     if (u.hostname && u.hostname.toLowerCase() !== 'localhost') {
+      let hostDecoded = u.hostname;
+      try {
+        hostDecoded = decodeURIComponent(u.hostname);
+      } catch {}
+      // Malformed file://E:/foo or file://e%3A/foo treats the drive letter as hostname.
+      if (/^[a-zA-Z]:$/.test(hostDecoded)) {
+        try {
+          return path.normalize(`${hostDecoded}${decodeURIComponent(u.pathname).replace(/\//g, '\\')}`);
+        } catch {
+          return null;
+        }
+      }
       // UNC path: file://server/share/x
       if (process.platform !== 'win32') return null;
       try {
-        return path.normalize(`\\\\${u.hostname}${decodeURIComponent(u.pathname).replace(/\//g, '\\')}`);
+        return path.normalize(`\\\\${hostDecoded}${decodeURIComponent(u.pathname).replace(/\//g, '\\')}`);
       } catch {
         return null;
       }

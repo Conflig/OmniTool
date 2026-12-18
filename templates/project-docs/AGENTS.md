@@ -9,4 +9,8 @@ Claude, Codex and Antigravity follow these steps for each feature. Use the OmniT
 
 Use the workspace-wiki skill. Publish current user instructions from docs/Overview.md and docs/wiki/. Update the Resources inventory when assets change. Edit Markdown and rebuild with wiki.config.json. Never edit generated HTML.
 
+## Antigravity command execution
+- Keep build, test, and wiki commands inside the workspace sandbox (`BypassSandbox: false`) and invoke binaries directly without `$()` wrappers so approvals stay prefix-matchable; elevate only the single step that genuinely needs network or outside-folder access.
+- To run all Antigravity commands without approval prompts, enable **Force Antigravity full command permissions (Turbo)** in OmniTool's **Setup & Paths** (or select the **Turbo** preset / **Always Proceed** in Antigravity Desktop).
+
 Keep secrets and personal paths out of project files.

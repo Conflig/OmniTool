@@ -83,6 +83,7 @@ export interface OmniToolBridge {
   setEmbedBounds: (bounds: EmbedBoundsPayload) => Promise<void>;
   dockDesktopApp: (vendor: VendorId) => Promise<DockStatus>;
   undockDesktopApp: (restoreRect?: boolean) => Promise<DockStatus>;
+  syncDockedProject: (projectId?: string) => Promise<{ ok: boolean; switched: boolean; message: string }>;
   getDockStatus: () => Promise<DockStatus>;
   onDockStatus: (cb: (status: DockStatus) => void) => () => void;
   refreshQuotas: () => Promise<TelemetrySnapshot>;

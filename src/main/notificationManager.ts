@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { app, BrowserWindow, Notification, nativeImage, type NativeImage } from 'electron';
 import type { HubConfig, TelemetrySnapshot, VendorId } from '../shared/types';
+import { isForegroundChatSession } from './projectPaths';
 
 export type TaskbarVisualState = 'idle' | 'working' | 'reply' | 'asking';
 
@@ -183,6 +184,7 @@ export class NotificationManager {
 
     if (!this.seeded) {
       for (const s of snap.sessions) {
+        if (!isForegroundChatSession(s)) continue;
         this.prevSessions.set(`${s.vendor}:${s.id}`, {
           status: s.status,
           updatedAt: s.updatedAt,
@@ -199,6 +201,11 @@ export class NotificationManager {
 
     for (const s of snap.sessions) {
       const key = `${s.vendor}:${s.id}`;
+      // Spawned subagents and review guardians never create sidebar unread badges or reply/asking toasts.
+      if (!isForegroundChatSession(s)) {
+        this.unreadKeys.delete(key);
+        continue;
+      }
       if (s.status === 'working') anyWorking = true;
       if (s.status === 'waiting') anyWaiting = true;
 

@@ -4,9 +4,9 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import type { ActiveWorkerDetail, QuotaWindow, SessionSummary } from '../../shared/types';
-import { pathsMatchAnyRoot } from '../projectPaths';
+import { fileUriToFsPath, pathsMatchAnyRoot } from '../projectPaths';
 import { readRecentCompleteJsonlLines } from './jsonlTail';
-import { decodeAgyGenMetadata } from './protobufLite';
+import { decodeAgyGenMetadata, decodeAgySummaryMetadata } from './protobufLite';
 
 export interface AgyQuotaCache {
   updatedAt: number | null;
@@ -97,13 +97,8 @@ function uriListMatchesProject(workspaceUrisRaw: unknown, projectRoots: string[]
     }
   }
   for (const raw of candidates) {
-    let cleaned = String(raw || '').trim();
+    const cleaned = fileUriToFsPath(String(raw || '').trim());
     if (!cleaned) continue;
-    if (cleaned.startsWith('file:///')) {
-      try {
-        cleaned = decodeURIComponent(cleaned.replace(/^file:\/\/\//, ''));
-      } catch {}
-    }
     if (pathsMatchAnyRoot(cleaned, projectRoots)) return cleaned;
   }
   return null;
@@ -112,7 +107,8 @@ function uriListMatchesProject(workspaceUrisRaw: unknown, projectRoots: string[]
 export function pollAntigravityTelemetry(
   agyDataDir: string | null,
   agyBinary: string | null,
-  projectRoots: string[]
+  projectRoots: string[],
+  opts?: { includeDefaultDirs?: boolean }
 ): { sessions: SessionSummary[]; workers: ActiveWorkerDetail[]; quota: AgyQuotaCache } {
   void refreshAntigravityQuotaAsync(agyBinary, false);
 
@@ -120,13 +116,16 @@ export function pollAntigravityTelemetry(
     return { sessions: [], workers: [], quota: cachedQuota };
   }
 
+  const includeDefaults = opts?.includeDefaultDirs !== false;
+  const geminiRoot = process.env.GEMINI_DIR || path.join(os.homedir(), '.gemini');
   // Scan both Antigravity CLI (~/.gemini/antigravity-cli) and Antigravity Desktop (~/.gemini/antigravity)
   const candidateDirs = Array.from(
     new Set(
       [
         agyDataDir,
-        path.join(os.homedir(), '.gemini', 'antigravity'),
-        path.join(os.homedir(), '.gemini', 'antigravity-cli')
+        ...(includeDefaults
+          ? [path.join(geminiRoot, 'antigravity'), path.join(geminiRoot, 'antigravity-cli')]
+          : [])
       ].filter((d): d is string => Boolean(d && fs.existsSync(d)))
     )
   );
@@ -145,8 +144,40 @@ export function pollAntigravityTelemetry(
     let sumDb: DatabaseSync | null = null;
     try {
       sumDb = new DatabaseSync(summariesDbPath, { readOnly: true });
+      const colRows = sumDb.prepare('PRAGMA table_info(conversation_summaries)').all() as Array<{ name?: string }>;
+      const colSet = new Set(colRows.map((c) => String(c.name || '')));
+      const optionalCols = [
+        'agent_name',
+        'parent_conversation_id',
+        'nesting_depth',
+        'last_user_input_step_index',
+        'raw_summary'
+      ].filter((c) => colSet.has(c));
+      const selectCols = [
+        'conversation_id',
+        'title',
+        'preview',
+        'workspace_uris',
+        'status',
+        'not_fully_idle',
+        'last_modified_time',
+        ...optionalCols
+      ].join(', ');
+
+      const parentMap = new Map<string, string>();
+      try {
+        const pRows = sumDb
+          .prepare('SELECT conversation_id, parent_id FROM conversation_parents')
+          .all() as Array<{ conversation_id?: string; parent_id?: string }>;
+        for (const pr of pRows) {
+          const cid = String(pr.conversation_id || '').trim();
+          const pid = String(pr.parent_id || '').trim();
+          if (cid && pid) parentMap.set(cid, pid);
+        }
+      } catch {}
+
       const rows = sumDb.prepare(
-        `SELECT conversation_id, title, preview, workspace_uris, status, not_fully_idle, last_modified_time
+        `SELECT ${selectCols}
          FROM conversation_summaries
          ORDER BY last_modified_time DESC`
       ).all() as Array<Record<string, any>>;
@@ -156,6 +187,27 @@ export function pollAntigravityTelemetry(
         if (!convId) continue;
         const matchedCwd = uriListMatchesProject(row.workspace_uris, projectRoots);
         if (!matchedCwd) continue;
+
+        const pbMeta = row.raw_summary instanceof Uint8Array ? decodeAgySummaryMetadata(row.raw_summary) : null;
+        const sqlParent = String(row.parent_conversation_id || '').trim() || parentMap.get(convId) || '';
+        const pbRootParent =
+          pbMeta?.rootConversationId && pbMeta.rootConversationId !== convId ? pbMeta.rootConversationId : '';
+        const resolvedParentId =
+          sqlParent ||
+          (pbMeta?.parentConversationId || '').trim() ||
+          (pbMeta?.workflowParentId || '').trim() ||
+          pbRootParent ||
+          '';
+        const nestingDepth = Number(row.nesting_depth || 0);
+        const agentName = String(row.agent_name || '').trim() || (pbMeta?.agentName || '').trim();
+        const hasUserStep = colSet.has('last_user_input_step_index')
+          ? Number(row.last_user_input_step_index ?? -1) >= 0
+          : false;
+        const isSubagent =
+          Boolean(resolvedParentId) ||
+          nestingDepth > 0 ||
+          Boolean(pbMeta?.subagentType || pbMeta?.subagentRole || pbMeta?.workflowParentId) ||
+          (Boolean(agentName) && !hasUserStep);
 
         const hasLock = fs.existsSync(path.join(dataDir, 'presence', `${convId}.lock`));
         const isBusy = Boolean(row.not_fully_idle) || hasLock;
@@ -236,15 +288,32 @@ export function pollAntigravityTelemetry(
         const status: 'working' | 'waiting' | 'idle' = isWaiting ? 'waiting' : activeNow ? 'working' : 'idle';
         const rawTitle = String(row.title || '').trim();
         const previewSnippet = String(row.preview || '').trim().replace(/\s+/g, ' ').slice(0, 64);
+        const helperRoleTitle =
+          (pbMeta?.subagentRole || '').trim() ||
+          (pbMeta?.workflowRole || '').trim() ||
+          (isSubagent && agentName ? `Subagent (${agentName})` : '');
         const existingSession = sessionsMap.get(convId);
+        const mergedSubagent = isSubagent || Boolean(existingSession?.isSubagent);
+        const mergedParentId = resolvedParentId || existingSession?.parentId;
+        const workerRole: 'foreground' | 'subagent' = mergedSubagent ? 'subagent' : 'foreground';
         const bestRawTitle = rawTitle || existingSession?.rawTitle || '';
+        const defaultFallback = mergedSubagent ? 'Antigravity Subagent' : 'Antigravity Chat';
         const title =
           bestRawTitle ||
-          (existingSession && existingSession.title !== 'Antigravity Chat' ? existingSession.title : '') ||
+          helperRoleTitle ||
+          (existingSession && existingSession.title !== 'Antigravity Chat' && existingSession.title !== 'Antigravity Subagent'
+            ? existingSession.title
+            : '') ||
           previewSnippet ||
-          'Antigravity Chat';
+          defaultFallback;
 
-        if (!existingSession || updatedMs > existingSession.updatedAt || (rawTitle && !existingSession.rawTitle)) {
+        if (
+          !existingSession ||
+          updatedMs > existingSession.updatedAt ||
+          (rawTitle && !existingSession.rawTitle) ||
+          (mergedSubagent && !existingSession.isSubagent) ||
+          (mergedParentId && !existingSession.parentId)
+        ) {
           sessionsMap.set(convId, {
             id: convId,
             vendor: 'antigravity',
@@ -257,14 +326,18 @@ export function pollAntigravityTelemetry(
             tokPerSec: activeNow ? tokPerSec : (existingSession?.tokPerSec || 0),
             speedKind: tokPerSec > 0 ? 'exact' : (existingSession?.speedKind || 'idle'),
             lastActivity: lastTool !== 'Ready' ? lastTool : (existingSession?.lastActivity || lastTool),
-            workerRole: 'foreground',
-            transcriptPath: fs.existsSync(transcriptPath) ? transcriptPath : existingSession?.transcriptPath
+            isSubagent: mergedSubagent,
+            workerRole,
+            transcriptPath: fs.existsSync(transcriptPath) ? transcriptPath : existingSession?.transcriptPath,
+            parentId: mergedParentId || undefined
           });
         }
 
         if (activeNow || Date.now() - updatedMs < 15 * 60 * 1000) {
           const existingWorker = workersMap.get(convId);
-          if (!existingWorker || updatedMs >= existingWorker.updatedAt || thinkingText) {
+          const mergedWorkerRole: 'foreground' | 'subagent' =
+            mergedSubagent || existingWorker?.role === 'subagent' ? 'subagent' : 'foreground';
+          if (!existingWorker || updatedMs >= existingWorker.updatedAt || thinkingText || (mergedWorkerRole === 'subagent' && existingWorker.role !== 'subagent')) {
             workersMap.set(convId, {
               id: convId,
               vendor: 'antigravity',
@@ -273,7 +346,7 @@ export function pollAntigravityTelemetry(
               modelId,
               modelLabel,
               effort: 'high',
-              role: 'foreground',
+              role: mergedWorkerRole,
               status,
               tokPerSec: activeNow ? tokPerSec : 0,
               speedKind: tokPerSec > 0 ? 'exact' : 'idle',

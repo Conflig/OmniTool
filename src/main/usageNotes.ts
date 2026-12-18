@@ -19,6 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { MindTrailEvent, ProjectItem, SessionSummary, TelemetrySnapshot, UnfinishedNoteInfo, UsageAlert, VendorId } from '../shared/types';
+import { isForegroundChatSession } from './projectPaths';
 import { readRecentCompleteJsonlLines } from './telemetry/jsonlTail';
 import { mindTrail } from './telemetry/mindTrail';
 import { isStoppedNow, completedSince, reasonLabel, transcriptLimitState, type LimitReason, type LimitStopInfo, type TranscriptLimitState } from './telemetry/usageStops';
@@ -422,7 +423,7 @@ const geminiModel = (model: string) => !/claude|gpt|opus|sonnet|haiku|o\d/i.test
 /** Plan windows at WARN_PERCENT or more while chats of that plan are working (a passed reset counts as 0%). */
 export function usageAlerts(snapshot: TelemetrySnapshot, now = Date.now()): UsageAlert[] {
   const q = snapshot.quotas;
-  const working = snapshot.sessions.filter((s) => s.status === 'working');
+  const working = snapshot.sessions.filter((s) => s.status === 'working' && isForegroundChatSession(s));
   const windows: { vendor: VendorId; window: 'five_hour' | 'weekly'; label: string; win: { usedPercent: number; resetsAtIso: string | null; available: boolean } | undefined; count: number }[] = [];
   const count = (v: VendorId, pool?: 'gemini' | 'external') =>
     working.filter((s) => s.vendor === v && (!pool || (pool === 'gemini') === geminiModel(s.model || ''))).length;

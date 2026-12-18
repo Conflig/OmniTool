@@ -14,7 +14,7 @@ Drag a chat onto another to place it just above that chat. Select the star to pi
 
 ## Continue work
 
-Select a chat to open the corresponding desktop helper. Choose **Split + Desktop App** to read the wiki alongside it. Use **Mind** to follow activity and **Usage & Quotas** to see how recent each usage reading is.
+Select a chat to open the corresponding desktop helper. Choose **Split + Desktop App** to read the wiki alongside it. When Antigravity Desktop is docked, changing the project picker at the top of OmniTool also switches the active project inside Antigravity. Spawned helper subagents stay out of the chat list and notifications, and appear under their parent chat in **Project Mind**. Use **Usage & Quotas** to see how recent each usage reading is.
 
 If work stops at a usage limit, check the reminder at the top of the wiki. Open it for the previous steps and the remaining task.
 

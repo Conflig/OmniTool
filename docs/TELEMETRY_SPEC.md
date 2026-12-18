@@ -81,8 +81,10 @@ The current Desktop profile supplies lastKnownAccountUuid and lastActiveOrgUuid 
 ### Dynamic Base Paths (Desktop + CLI Merged)
 Scans and deduplicates conversations across **both** `$HOME/.gemini/antigravity` (Antigravity Desktop) and `$GEMINI_DIR` / `$HOME/.gemini/antigravity-cli` (Antigravity CLI), preferring real titles or `preview` snippets over raw UUIDs, and mapping `WAITING` / `ASK` / `APPROV` states to `waiting` alerts.
 
-### Session Indexing & Liveness
-- SQLite `conversation_summaries.db` (`conversation_summaries` table: `conversation_id`, `title`, `workspace_uris`, `status`, `not_fully_idle`, `last_modified_time`) + `presence/<uuid>.lock` file check.
+### Session Indexing, Subagents & Liveness
+- SQLite `conversation_summaries.db` (`conversation_summaries` table: `conversation_id`, `title`, `preview`, `workspace_uris`, `status`, `not_fully_idle`, `last_modified_time`, plus optional `agent_name`, `parent_conversation_id`, `nesting_depth`, `last_user_input_step_index`, `raw_summary`, and `conversation_parents`) + `presence/<uuid>.lock` file check.
+- `fileUriToFsPath` normalizes standard `file:///...` URIs alongside malformed two-slash Windows drive URIs (`file://E:/...`, `file://e%3A/...`) and `\\E:\...` paths.
+- Spawned `invoke_subagent` and `run_workflow` child conversations are detected from `parent_conversation_id`, `nesting_depth > 0`, `conversation_parents`, `agent_name` (without user turns), and `raw_summary` field `f17` (`f5` direct parent ID, `f6` root ID `!= conversation_id`, `f8` subagent type/role, `f12.f1` workflow parent ID/role). They carry `isSubagent: true`, `workerRole: 'subagent'`, and `parentId`, keeping them out of the sidebar chat list and reply/input notifications while linking them to their parent in Project Mind.
 
 ### Plaintext Thinking & Tool Traces
 - Tails `brain/<uuid>/.system_generated/logs/transcript.jsonl`:
@@ -118,7 +120,7 @@ The Mind tab reads the same transcripts as the watchers, **read-only and only wh
   by `toolUseId` only. A background helper is running until `finished` is true; one that never says so
   stops counting 30 minutes after its last write when its chat is idle. Helper records carry
   `isSidechain: true`; they are read with the side-chain filter off.
-- **Codex helpers:** child threads from `thread_spawn_edges`, each with its own rollout.
+- **Codex & Antigravity helpers:** Codex child threads from `thread_spawn_edges` and Antigravity child conversations from `parent_conversation_id` / `conversation_parents` / `raw_summary` (`parentId`), each with its own transcript.
 
 ### Steps (`mindTrail.ts`)
 Each transcript becomes ask / tool / thought / reply steps: tool calls with the file (and `+added

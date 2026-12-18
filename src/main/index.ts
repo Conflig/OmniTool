@@ -21,7 +21,7 @@ import {
   syncProjectSkills
 } from './configStore';
 import { getAgentStartReport, startAgentAppsOnLaunch } from './agentAutostart';
-import { resolveGlobalSkillsDir, inspectIntegrations, discoverEnvironment, findPython, resolveWorkspaceWikiSkillDir, suggestProjectsRoot } from './resolveEnvironment';
+import { resolveGlobalSkillsDir, inspectIntegrations, discoverEnvironment, findAntigravityDesktopExe, findPython, resolveWorkspaceWikiSkillDir, suggestProjectsRoot } from './resolveEnvironment';
 import {
   getProjectAllowedRoots,
   getProjectWorkDir,
@@ -29,6 +29,7 @@ import {
   pathToOmniFileUrl,
   resolveInsideRoots,
   sanitizeProjectFolderName,
+  stripExtendedWinPrefix,
   urlToLocalPath
 } from './projectPaths';
 import { installOmniFileProtocol, isWikiHtmlUrl, registerOmniFileSchemePrivileged, WikiWatcher } from './wikiProtocol';
@@ -418,12 +419,16 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('hub:config:save', async (_e, nextConfig: HubConfig) => {
+    const prevTurbo = Boolean(currentConfig?.antigravityTurboPermissions);
     // The main process owns the dismissed usage stops; the renderer's copy may be older.
     currentConfig = normalizeHubConfig({ ...nextConfig, dismissedUsageStops: currentConfig?.dismissedUsageStops });
     isFirstRunFlag = false;
     currentConfigPath = saveHubConfig(currentConfig);
     // The save may have kept projects added to the file from outside (configMerge.ts).
     currentConfig = normalizeHubConfig(currentConfig);
+    if (!prevTurbo && currentConfig.antigravityTurboPermissions && agentLauncher) {
+      void agentLauncher.syncDockedAntigravityProject(getActiveProject(), currentConfig);
+    }
     const snap = telemetryEngine.collectSnapshot(currentConfig);
     return { config: currentConfig, configPath: currentConfigPath, telemetry: snap };
   });
@@ -455,14 +460,14 @@ function registerIpcHandlers(): void {
     scaffoldWikiConfig?: boolean;
   }) => {
     try {
-      const cleanRoot = path.resolve(payload.rootPath.trim());
+      const cleanRoot = path.resolve(stripExtendedWinPrefix(payload.rootPath.trim()));
       fs.mkdirSync(cleanRoot, { recursive: true });
       const existing = currentConfig.projects.find((p) => normalizeFsPath(p.rootPath) === normalizeFsPath(cleanRoot));
       let item: ProjectItem;
       if (existing) {
         item = existing;
       } else {
-        const wd = (payload.workDir || '').trim();
+        const wd = stripExtendedWinPrefix((payload.workDir || '').trim());
         item = {
           id: `proj-${Date.now().toString(36)}`,
           name: payload.name.trim() || path.basename(cleanRoot),
@@ -489,12 +494,16 @@ function registerIpcHandlers(): void {
       }
       saveHubConfig(currentConfig);
 
-      // Background-register the project's work folder in Antigravity via agy --new-project so
-      // Antigravity Desktop knows about it immediately (chats start in the work folder).
+      // Background-register via agy CLI only on CLI-only installs (Antigravity Desktop registers
+      // folders natively with three-slash file:/// URIs via UIA "New Project" -> Open workspace).
       const agyCfg = currentConfig.agents.antigravity;
       const workDir = getProjectWorkDir(item);
-      if (agyCfg.binaryPath && fs.existsSync(workDir) && !isProjectRegisteredInAntigravity(workDir, agyCfg.dataDir)) {
+      const hasAgyDesktop = Boolean(findAntigravityDesktopExe() || agyCfg.protocolRegistered);
+      if (!hasAgyDesktop && agyCfg.binaryPath && fs.existsSync(workDir) && !isProjectRegisteredInAntigravity(workDir, agyCfg.dataDir)) {
         void registerProjectInAntigravityCli(agyCfg.binaryPath, workDir);
+      }
+      if (agentLauncher) {
+        void agentLauncher.syncDockedAntigravityProject(item, currentConfig);
       }
 
       return {
@@ -714,6 +723,14 @@ function registerIpcHandlers(): void {
   ipcMain.handle('hub:dock:undock', async (_e, restoreRect = true) => {
     if (!dockManager) return { vendor: null, attached: false, windowTitle: null, message: 'Dock manager not ready' };
     return dockManager.undock(Boolean(restoreRect));
+  });
+
+  ipcMain.handle('hub:dock:syncProject', async (_e, projectId?: string) => {
+    if (!agentLauncher) return { ok: false, switched: false, message: '' };
+    const proj = projectId
+      ? currentConfig.projects.find((p) => p.id === projectId) || null
+      : getActiveProject();
+    return agentLauncher.syncDockedAntigravityProject(proj, currentConfig);
   });
 
   ipcMain.handle('hub:dock:getStatus', async () => {

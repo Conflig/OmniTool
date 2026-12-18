@@ -9,10 +9,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { app } from 'electron';
 import type { DiscoveredEnvironment } from '../shared/types';
 import type { UserConfigOverrides } from './typesInternal';
-import { defaultGlobalSkillsDir, findOmniToolRepoRoot, normalizeFsPath, stripExtendedWinPrefix } from './projectPaths';
+import { defaultGlobalSkillsDir, fileUriToFsPath, findOmniToolRepoRoot, normalizeFsPath, stripExtendedWinPrefix } from './projectPaths';
 import { linkGlobalSkills, summarizeGlobalSkillsStatus } from './globalSkills';
 
-export { stripExtendedWinPrefix, normalizeFsPath, pathsMatchProject, pathsMatchAnyRoot } from './projectPaths';
+export { stripExtendedWinPrefix, fileUriToFsPath, normalizeFsPath, pathsMatchProject, pathsMatchAnyRoot } from './projectPaths';
 
 /**
  * Suggested projects root = parent folder of the OmniTool repo.
@@ -203,14 +203,8 @@ function collectCandidateProjects(claudeHome: string, codexStateDb: string | nul
   const seen = new Map<string, string>();
   const addPath = (raw: unknown) => {
     if (typeof raw !== 'string' || !raw.trim()) return;
-    let cleaned = stripExtendedWinPrefix(raw);
-    if (cleaned.startsWith('file:///')) {
-      try {
-        cleaned = decodeURIComponent(cleaned.replace(/^file:\/\/\//, ''));
-        if (process.platform !== 'win32' && !cleaned.startsWith('/')) cleaned = '/' + cleaned;
-      } catch {}
-    }
-    cleaned = stripExtendedWinPrefix(cleaned);
+    const cleaned = fileUriToFsPath(raw);
+    if (!cleaned) return;
     try {
       if (fs.existsSync(cleaned) && fs.statSync(cleaned).isDirectory()) {
         const key = normalizeFsPath(cleaned);

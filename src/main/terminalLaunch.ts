@@ -10,7 +10,11 @@ export function terminalArgs(req: LaunchRequest): string[] {
     ...(req.sessionId ? ['--resume', req.sessionId] : prompt ? [prompt] : []), '--remote-control'
   ];
   // Antigravity handoffs use the clipboard.
-  return [...(req.sessionId ? ['--conversation', req.sessionId] : []), '--remote-control'];
+  return [
+    ...(req.sessionId ? ['--conversation', req.sessionId] : []),
+    ...(req.antigravityTurbo ? ['--dangerously-skip-permissions'] : []),
+    '--remote-control'
+  ];
 }
 
 export async function startTerminal(binary: string, req: LaunchRequest): Promise<LaunchResult> {

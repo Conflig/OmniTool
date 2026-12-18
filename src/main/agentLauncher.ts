@@ -1,72 +1,35 @@
-import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
-import { DatabaseSync } from 'node:sqlite';
 import { clipboard, shell } from 'electron';
-import type { HubConfig, LaunchRequest, LaunchResult } from '../shared/types';
+import type { HubConfig, LaunchRequest, LaunchResult, ProjectItem } from '../shared/types';
 import { DesktopDockManager } from './desktopDockManager';
 import { findAntigravityDesktopExe } from './resolveEnvironment';
-import { getProjectWorkDir, normalizeFsPath, pathsMatchProject } from './projectPaths';
+import { getProjectWorkDir, normalizeFsPath, stripExtendedWinPrefix } from './projectPaths';
+import {
+  findRegisteredAntigravityProject,
+  lookupAntigravityConversationTitle,
+  resolveAntigravityProjectDisplayName
+} from './antigravityProjects';
 import { startTerminal } from './terminalLaunch';
 import { readClaudeScope, type ClaudeDesktopChat } from './claudeDesktopSessions';
 
 export function isProjectRegisteredInAntigravity(projectPath: string, agyDataDir?: string | null): boolean {
-  if (!projectPath) return false;
-  const dirs = Array.from(
-    new Set(
-      [
-        path.join(os.homedir(), '.gemini', 'antigravity'),
-        agyDataDir,
-        path.join(os.homedir(), '.gemini', 'antigravity-cli')
-      ].filter((d): d is string => Boolean(d && fs.existsSync(d)))
-    )
-  );
-  for (const dir of dirs) {
-    const dbPath = path.join(dir, 'conversation_summaries.db');
-    if (!fs.existsSync(dbPath)) continue;
-    let db: DatabaseSync | null = null;
-    try {
-      db = new DatabaseSync(dbPath, { readOnly: true });
-      const rows = db
-        .prepare('SELECT workspace_uris FROM conversation_summaries ORDER BY last_modified_time DESC')
-        .all() as Array<{ workspace_uris?: string }>;
-      for (const r of rows) {
-        if (!r.workspace_uris) continue;
-        let uris: string[] = [];
-        try {
-          const parsed = JSON.parse(r.workspace_uris);
-          uris = Array.isArray(parsed) ? parsed : [r.workspace_uris];
-        } catch {
-          uris = [r.workspace_uris];
-        }
-        for (const raw of uris) {
-          let cleaned = String(raw || '').trim();
-          if (cleaned.startsWith('file:///')) {
-            try {
-              cleaned = decodeURIComponent(cleaned.replace(/^file:\/\/\//, ''));
-            } catch {}
-          }
-          if (pathsMatchProject(cleaned, projectPath)) return true;
-        }
-      }
-    } catch {} finally {
-      try { db?.close(); } catch {}
-    }
-  }
-  return false;
+  return findRegisteredAntigravityProject(projectPath, { agyDataDir }).registered;
 }
 
 export function registerProjectInAntigravityCli(agyBinary: string | null | undefined, projectPath: string): Promise<boolean> {
   return new Promise((resolve) => {
-    if (!agyBinary || !fs.existsSync(agyBinary) || !projectPath || !fs.existsSync(projectPath)) {
+    const cleanProjectPath = stripExtendedWinPrefix(projectPath || '');
+    if (!agyBinary || !fs.existsSync(agyBinary) || !cleanProjectPath || !fs.existsSync(cleanProjectPath)) {
       resolve(false);
       return;
     }
+    const resolvedPath = path.resolve(cleanProjectPath);
     execFile(
       agyBinary,
       ['--new-project', '--model', 'flash_lite', '-p', 'Initialize project registration. Reply OK.'],
-      { cwd: projectPath, timeout: 45_000, windowsHide: true },
+      { cwd: resolvedPath, timeout: 45_000, windowsHide: true },
       (err) => {
         resolve(!err);
       }
@@ -82,13 +45,58 @@ export class AgentLauncher {
   }
 
   public async launch(req: LaunchRequest, config: HubConfig): Promise<LaunchResult> {
-    if (req.vendor === 'claude') {
-      return this.launchClaude(req, config);
+    const cleanReq: LaunchRequest = {
+      ...req,
+      projectPath: req.projectPath ? path.resolve(stripExtendedWinPrefix(req.projectPath)) : '',
+      antigravityTurbo: req.antigravityTurbo ?? Boolean(config.antigravityTurboPermissions)
+    };
+    if (cleanReq.vendor === 'claude') {
+      return this.launchClaude(cleanReq, config);
     }
-    if (req.vendor === 'codex') {
-      return this.launchCodex(req, config);
+    if (cleanReq.vendor === 'codex') {
+      return this.launchCodex(cleanReq, config);
     }
-    return this.launchAntigravity(req, config);
+    return this.launchAntigravity(cleanReq, config);
+  }
+
+  /**
+   * Synchronizes the active project in Antigravity Desktop when the user switches projects in OmniTool
+   * while Antigravity is the docked vendor (or queues the switch if Antigravity is temporarily parked).
+   */
+  public async syncDockedAntigravityProject(
+    project: ProjectItem | null,
+    config: HubConfig
+  ): Promise<{ ok: boolean; switched: boolean; message: string }> {
+    if (!project || this.dockManager.getActiveVendor() !== 'antigravity') {
+      return { ok: true, switched: false, message: '' };
+    }
+    const agentCfg = config.agents.antigravity;
+    const forceTurbo = Boolean(config.antigravityTurboPermissions);
+    const workDir = path.resolve(stripExtendedWinPrefix(getProjectWorkDir(project)));
+    const targetName = resolveAntigravityProjectDisplayName(project, workDir, { agyDataDir: agentCfg.dataDir });
+
+    let res = await this.dockManager.syncAntigravityProject(workDir, targetName, forceTurbo);
+    if (
+      !res.ok &&
+      this.dockManager.isAttached() &&
+      agentCfg.binaryPath &&
+      !isProjectRegisteredInAntigravity(workDir, agentCfg.dataDir)
+    ) {
+      const cliOk = await registerProjectInAntigravityCli(agentCfg.binaryPath, workDir);
+      if (cliOk) {
+        const retry = await this.dockManager.setAntigravityProject(workDir, targetName, forceTurbo);
+        res = { ok: retry.ok, switched: retry.ok, detail: retry.detail };
+      }
+    }
+    return {
+      ok: res.ok,
+      switched: res.switched,
+      message: res.switched
+        ? `Switched docked Antigravity Desktop to project "${targetName}"`
+        : res.detail === 'QUEUED_WHILE_PARKED'
+          ? `Queued Antigravity project switch to "${targetName}"`
+          : ''
+    };
   }
 
   private async launchClaude(req: LaunchRequest, config: HubConfig): Promise<LaunchResult> {
@@ -231,10 +239,10 @@ export class AgentLauncher {
         let dockStatus = await this.dockManager.dockVendor('antigravity', 0, 0);
 
         if (!dockStatus.attached) {
-          // Launch installed Antigravity Desktop app
+          // Launch installed Antigravity Desktop app (no folder argv: Antigravity Hub selects projects via UI / deep links)
           if (desktopExe) {
-            const child = spawn(desktopExe, req.projectPath ? [req.projectPath] : [], {
-              cwd: req.projectPath || undefined,
+            const child = spawn(desktopExe, [], {
+              cwd: req.projectPath && fs.existsSync(req.projectPath) ? req.projectPath : path.dirname(desktopExe),
               detached: true,
               stdio: 'ignore'
             });
@@ -244,57 +252,70 @@ export class AgentLauncher {
             await shell.openExternal('antigravity://');
           }
           dockStatus = await this.dockManager.dockVendor('antigravity', 14, 450);
-        } else if (desktopExe && !req.sessionId && req.projectPath) {
-          // Already docked & user clicked "+ Antigravity" for a workspace — pass folder to focus/open workspace
-          const child = spawn(desktopExe, [req.projectPath], {
-            cwd: req.projectPath,
-            detached: true,
-            stdio: 'ignore'
-          });
-          await new Promise<void>((ok, fail) => { child.once('spawn', ok); child.once('error', fail); });
-          child.unref();
-          dockStatus = await this.dockManager.dockVendor('antigravity', 4, 300);
         }
 
+        const reqNorm = req.projectPath ? normalizeFsPath(req.projectPath) : '';
+        const activeProj = config.projects.find(
+          (p) =>
+            Boolean(reqNorm) &&
+            (normalizeFsPath(getProjectWorkDir(p)) === reqNorm || normalizeFsPath(p.rootPath) === reqNorm)
+        );
+        const targetProjectName = resolveAntigravityProjectDisplayName(activeProj, req.projectPath, {
+          agyDataDir: agentCfg.dataDir
+        });
+
+        const forceTurbo = Boolean(req.antigravityTurbo ?? config.antigravityTurboPermissions);
         let selectedViaUi = false;
         let workspaceResult: { ok: boolean; detail: string } = { ok: false, detail: '' };
         let cliRegistered = false;
         if (dockStatus.attached && !req.sessionId) {
-          // 1. If Antigravity has never seen this project yet, register it automatically via agy CLI (--new-project)
+          // 1. Select existing project in Antigravity 2.x ("Select project, current: ...") or add it cleanly via "New Project" -> Open workspace dialog
+          if (req.projectPath) {
+            workspaceResult = await this.dockManager.setAntigravityProject(
+              req.projectPath,
+              targetProjectName,
+              forceTurbo
+            );
+          }
+
+          // 2. Fallback: if UIA could not find/open the project and Antigravity has never seen it yet, register via agy CLI and retry selection
           if (
+            !workspaceResult.ok &&
             req.projectPath &&
             agentCfg.binaryPath &&
             !isProjectRegisteredInAntigravity(req.projectPath, agentCfg.dataDir)
           ) {
             cliRegistered = await registerProjectInAntigravityCli(agentCfg.binaryPath, req.projectPath);
+            if (cliRegistered) {
+              workspaceResult = await this.dockManager.setAntigravityProject(
+                req.projectPath,
+                targetProjectName,
+                forceTurbo
+              );
+            }
           }
 
-          // 2. Automate Antigravity's New Conversation -> "No Project ⌄" picker -> select project or fill Open Folder dialog
-          // req.projectPath is the project's work folder (chats start there); match either folder.
-          const reqNorm = req.projectPath ? normalizeFsPath(req.projectPath) : '';
-          const activeProj = config.projects.find(
-            (p) =>
-              Boolean(reqNorm) &&
-              (normalizeFsPath(getProjectWorkDir(p)) === reqNorm || normalizeFsPath(p.rootPath) === reqNorm)
-          );
-          // Antigravity lists projects by folder name. When chats start in a separate work folder, the
-          // OmniTool display name (e.g. "SNOW") may not match it, so use the work folder's name.
-          const usesSeparateWorkDir =
-            activeProj && normalizeFsPath(getProjectWorkDir(activeProj)) !== normalizeFsPath(activeProj.rootPath);
-          workspaceResult = await this.dockManager.setAntigravityProject(
-            req.projectPath,
-            usesSeparateWorkDir || !activeProj ? path.basename(req.projectPath || '') : activeProj.name
-          );
           if (!workspaceResult.ok && !req.prompt && req.projectPath) {
             clipboard.writeText(req.projectPath);
           }
-        } else if (
-          dockStatus.attached &&
-          req.sessionId &&
-          req.sessionTitle &&
-          !/^Antigravity\s+[0-9a-f]{6,}/i.test(req.sessionTitle)
-        ) {
-          selectedViaUi = await this.dockManager.selectChatByTitle(req.sessionTitle);
+        } else if (dockStatus.attached && req.sessionId) {
+          const explicitTitle =
+            req.sessionTitle && !/^Antigravity\s+([0-9a-f]{6,}|Chat|Subagent)$/i.test(req.sessionTitle.trim())
+              ? req.sessionTitle.trim()
+              : null;
+          const chatTitle =
+            explicitTitle || lookupAntigravityConversationTitle(req.sessionId, { agyDataDir: agentCfg.dataDir });
+          if (chatTitle) {
+            selectedViaUi = await this.dockManager.selectChatByTitle(chatTitle, targetProjectName);
+          }
+          // If the chat was not found in sidebar or Search Conversations, still switch Antigravity to the target project
+          if (!selectedViaUi && req.projectPath) {
+            workspaceResult = await this.dockManager.setAntigravityProject(
+              req.projectPath,
+              targetProjectName,
+              forceTurbo
+            );
+          }
         }
 
         return {
@@ -305,13 +326,15 @@ export class AgentLauncher {
           message: dockStatus.attached
             ? !req.sessionId
               ? workspaceResult.ok
-                ? `Started new Antigravity chat with project set to ${path.basename(req.projectPath)}${cliRegistered ? ' (auto-registered via agy CLI)' : ''}`
+                ? `Started new Antigravity chat with project set to ${targetProjectName || path.basename(req.projectPath)}${cliRegistered ? ' (auto-registered via agy CLI)' : ''}`
                 : `Opened Antigravity${cliRegistered ? ' (project registered via agy CLI)' : ''} — path "${req.projectPath}" copied to clipboard (${workspaceResult.detail})`
               : selectedViaUi
-                ? `Selected "${req.sessionTitle}" in docked Antigravity Desktop`
-                : req.sessionTitle
-                  ? `Docked Antigravity Desktop ("${req.sessionTitle}" not visible in sidebar — scroll/expand sidebar and click again)`
-                  : `Docked installed Antigravity Desktop in split view (${dockStatus.windowTitle || 'Antigravity'})`
+                ? `Selected "${req.sessionTitle || targetProjectName}" in docked Antigravity Desktop`
+                : workspaceResult.ok
+                  ? `Switched docked Antigravity Desktop to project "${targetProjectName}" ("${req.sessionTitle || req.sessionId}" not found in chat list)`
+                  : req.sessionTitle
+                    ? `Docked Antigravity Desktop ("${req.sessionTitle}" not visible in sidebar — scroll/expand sidebar and click again)`
+                    : `Docked installed Antigravity Desktop in split view (${dockStatus.windowTitle || 'Antigravity'})`
             : `Launched installed Antigravity Desktop app.`
         };
       } catch (err) {
